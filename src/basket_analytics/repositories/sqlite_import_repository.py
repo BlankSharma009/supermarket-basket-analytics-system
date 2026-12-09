@@ -26,6 +26,7 @@ from basket_analytics.exceptions import (
     ValidationError,
 )
 from basket_analytics.ingestion.data_cleaner import CleanResult
+from basket_analytics.ingestion.item_categories import category_for
 from basket_analytics.logging_setup import get_logger
 from basket_analytics.models import CleaningReport
 from basket_analytics.privacy import Pseudonymiser, redact
@@ -147,39 +148,51 @@ class SqliteImportRepository:
             "ON CONFLICT (member_number) DO NOTHING",
             ((n, self.pseudonymiser.member_key(n)) for n in members),
         )
+        # Names that are registered aliases join their item instead of
+        # becoming new items (inserting them would also break a trigger).
+        alias_ids = dict(conn.execute("SELECT alias_key, item_id FROM item_aliases"))
+        category_ids = dict(conn.execute("SELECT category_name, category_id FROM categories"))
         items = lines.drop_duplicates("item_key")[["item_name", "item_key"]]
         conn.executemany(
-            "INSERT INTO items (item_name, item_key) VALUES (?, ?) "
+            "INSERT INTO items (item_name, item_key, category_id) VALUES (?, ?, ?) "
             "ON CONFLICT (item_key) DO NOTHING",
-            items.itertuples(index=False, name=None),
+            (
+                (name, key, category_ids[category_for(key)])
+                for name, key in items.itertuples(index=False, name=None)
+                if key not in alias_ids
+            ),
         )
         member_ids = dict(conn.execute("SELECT member_number, member_id FROM members"))
-        item_ids = dict(conn.execute("SELECT item_key, item_id FROM items"))
+        item_ids = dict(conn.execute("SELECT item_key, item_id FROM items")) | alias_ids
 
         baskets = lines.drop_duplicates("basket_code")[
             ["basket_code", "member_number", "purchase_date"]
         ]
         conn.executemany(
-            "INSERT INTO transactions (basket_code, member_id, purchase_date) VALUES (?, ?, ?) "
-            "ON CONFLICT (basket_code) DO NOTHING",
+            "INSERT INTO transactions (basket_code, member_id, purchase_date, entry_source, "
+            "import_run_id) VALUES (?, ?, ?, 'import', ?) ON CONFLICT (basket_code) DO NOTHING",
             (
-                (code, member_ids[int(member)], day)
+                (code, member_ids[int(member)], day, run_id)
                 for code, member, day in baskets.itertuples(index=False, name=None)
             ),
         )
         basket_ids = dict(conn.execute("SELECT basket_code, transaction_id FROM transactions"))
+        # An alias and its item in one basket would be two lines for one item:
+        # add their quantities together first.
+        resolved = lines.assign(item_id=lines["item_key"].map(item_ids))
+        resolved = resolved.groupby(["basket_code", "item_id"], as_index=False)["quantity"].sum()
         conn.executemany(
             """
-            INSERT INTO basket_items (transaction_id, item_id, quantity) VALUES (?, ?, ?)
+            INSERT INTO basket_items
+                (transaction_id, item_id, quantity, entry_source, import_run_id)
+            VALUES (?, ?, ?, 'import', ?)
             ON CONFLICT (transaction_id, item_id) DO UPDATE
                 SET quantity = excluded.quantity, row_version = row_version + 1
                 WHERE quantity <> excluded.quantity
             """,
             (
-                (basket_ids[code], item_ids[key], int(quantity))
-                for code, key, quantity in lines[
-                    ["basket_code", "item_key", "quantity"]
-                ].itertuples(index=False, name=None)
+                (basket_ids[code], int(item_id), int(quantity), run_id)
+                for code, item_id, quantity in resolved.itertuples(index=False, name=None)
             ),
         )
         conn.executemany(

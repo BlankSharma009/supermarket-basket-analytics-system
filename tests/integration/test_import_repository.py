@@ -93,3 +93,50 @@ def test_invalid_mode(importer, sample_clean):
 def test_source_name_must_not_be_a_path(importer, sample_clean):
     with pytest.raises(ValidationError):
         importer.store(sample_clean, "/home/someone/data.csv", SHA)
+
+
+def test_imported_rows_record_their_run_and_category(db, importer, sample_clean, repo):
+    run = importer.store(sample_clean, "sample.csv", SHA)
+    manual = repo.create_basket(9999, make_date())
+    sources = dict(
+        db.connection.execute(
+            "SELECT entry_source, COUNT(*) FROM transactions GROUP BY entry_source"
+        ).fetchall()
+    )
+    assert sources == {"import": 5, "manual": 1}
+    runs = {r[0] for r in db.connection.execute("SELECT DISTINCT import_run_id FROM basket_items")}
+    assert runs == {run.run_id}
+    importer.store(sample_clean, "sample.csv", SHA)  # re-import keeps original provenance
+    assert repo.get_basket(manual.transaction_id).entry_source == "manual"
+    assert {
+        r[0]
+        for r in db.connection.execute(
+            "SELECT DISTINCT import_run_id FROM transactions WHERE import_run_id IS NOT NULL"
+        )
+    } == {run.run_id}
+    assert (
+        db.connection.execute("SELECT uncategorised_items FROM v_data_quality").fetchone()[0] == 0
+    )
+    assert repo.get_item("cream cheese").category_name == "Cheese"
+
+
+def test_alias_spellings_in_the_file_join_the_real_item(db, importer, cleaner, repo):
+    repo.get_or_create_item("yogurt")
+    repo.add_alias("yoghurt", "yogurt")
+    rows = [
+        ("1", "01-01-2015", "yogurt"),
+        ("1", "01-01-2015", "Yoghurt"),
+        ("2", "01-01-2015", "yoghurt"),
+    ]
+    importer.store(cleaner.clean(make_frame(rows)), "aliases.csv", SHA)
+    assert [i.item_name for i in repo.list_items()] == ["yogurt"]
+    quantities = db.connection.execute(
+        "SELECT basket_code, quantity FROM v_basket_lines ORDER BY basket_code"
+    ).fetchall()
+    assert [tuple(r) for r in quantities] == [("1_2015-01-01", 2), ("2_2015-01-01", 1)]
+
+
+def make_date():
+    from datetime import date
+
+    return date(2015, 3, 3)

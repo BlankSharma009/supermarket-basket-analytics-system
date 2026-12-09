@@ -22,10 +22,12 @@ matplotlib, Streamlit and pytest.
 
 ### 2. Relational data storage
 
-- Persists cleaned data in SQLite across four normalised tables: `members`,
-  `items`, `transactions` and `basket_items`.
+- Persists cleaned data in SQLite in 12 normalised tables: the core
+  `members`, `items`, `transactions` and `basket_items`, plus categories,
+  item aliases, a calendar dimension, import history and an audit log (see
+  the [ER diagram](docs/images/er_diagram.png)).
 - Enforces integrity with primary keys, foreign keys, `CHECK` constraints and
-  34 triggers (consistency, optimistic locking, timestamps and an append-only
+  51 triggers (consistency, optimistic locking, timestamps and an append-only
   audit log).
 - Indexes member, date and item columns for fast lookups.
 - Protects privacy with keyed member pseudonyms, aggregate-only views with
@@ -130,7 +132,7 @@ streamlit run src/app.py
 ## Run the tests
 
 ```text
-pytest                 # 272 tests, about 4 seconds
+pytest                 # 307 tests, about 4 seconds
 pytest -m dataset      # only the end-to-end check on the real CSV in data/raw/
 pytest --cov           # with coverage
 ruff check src tests   # lint

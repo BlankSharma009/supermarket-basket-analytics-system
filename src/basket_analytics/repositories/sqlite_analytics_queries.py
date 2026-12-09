@@ -35,6 +35,8 @@ SORT_COLUMNS: dict[str, str] = {
     "member_number": "l.member_number",
     "member_key": "m.member_key",
     "item_name": "l.item_name COLLATE NOCASE",
+    "category": "l.category_name COLLATE NOCASE",
+    "day_of_week": "l.day_of_week",
     "quantity": "l.quantity",
     "basket_size": "bs.basket_size",
     "item_frequency": "f.item_baskets",
@@ -57,13 +59,13 @@ JOIN item_frequency f ON f.item_id = l.item_id
 
 _INTERNAL_COLUMNS = (
     "l.basket_code, l.member_number, l.purchase_date, l.item_name, l.quantity, "
-    "bs.basket_size, f.item_baskets AS item_frequency, l.transaction_id, l.basket_item_id, "
-    "l.line_version"
+    "bs.basket_size, f.item_baskets AS item_frequency, l.category_name, l.day_name, "
+    "l.transaction_id, l.basket_item_id, l.line_version"
 )
 # For exports and anything leaving the system: pseudonym only, no basket code.
 _PSEUDONYMISED_COLUMNS = (
     "m.member_key, l.purchase_date, l.item_name, l.quantity, bs.basket_size, "
-    "f.item_baskets AS item_frequency, l.transaction_id"
+    "f.item_baskets AS item_frequency, l.category_name, l.day_name, l.transaction_id"
 )
 
 
@@ -177,6 +179,10 @@ class SqliteAnalyticsQueries:
             add("l.purchase_year = ?", criteria.year)
         if criteria.month is not None:
             add("l.purchase_month = ?", criteria.month)
+        if criteria.category is not None and criteria.category.strip():
+            add("l.category_name = ? COLLATE NOCASE", criteria.category.strip())
+        if criteria.day_of_week is not None:
+            add("l.day_of_week = ?", criteria.day_of_week)
         if criteria.min_basket_size is not None:
             add("bs.basket_size >= ?", criteria.min_basket_size)
         if criteria.max_basket_size is not None:

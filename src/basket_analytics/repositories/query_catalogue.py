@@ -40,7 +40,8 @@ CATALOGUE: dict[str, QuerySpec] = {
     "top_items": QuerySpec(
         "Most frequently purchased items (by baskets containing the item)",
         """
-        SELECT item_name, basket_count, total_quantity, member_count, basket_share_pct
+        SELECT item_name, category_name, basket_count, total_quantity, member_count,
+               basket_share_pct
         FROM v_item_popularity
         WHERE basket_count > 0
         ORDER BY basket_count DESC, item_name
@@ -58,6 +59,23 @@ CATALOGUE: dict[str, QuerySpec] = {
         LIMIT :limit
         """,
         {"limit": _LIMIT},
+    ),
+    "category_popularity": QuerySpec(
+        "Baskets and units per product category",
+        """
+        SELECT category_name, category_group, item_count, basket_count, total_quantity,
+               basket_share_pct
+        FROM v_category_popularity
+        ORDER BY basket_count DESC, category_name
+        """,
+    ),
+    "weekday_activity": QuerySpec(
+        "Baskets per day of the week",
+        """
+        SELECT day_name, is_weekend, days_with_baskets, basket_count, baskets_per_day, line_count
+        FROM v_weekday_activity
+        ORDER BY day_of_week
+        """,
     ),
     "most_active_members": QuerySpec(
         "Most active members (pseudonymised)",

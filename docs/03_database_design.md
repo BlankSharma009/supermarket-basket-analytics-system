@@ -24,105 +24,208 @@ the tests in `tests/integration/`.
 
 ## Entity relationship diagram
 
+![Entity relationship diagram](images/er_diagram.png)
+
+The image is rendered from [images/er_diagram.mmd](images/er_diagram.mmd)
+with Mermaid. The same source is below, and GitHub renders it directly.
+Column types are SQLite storage classes. Dates and timestamps are ISO-8601
+`TEXT`, which is how SQLite's own date functions expect them. `PK`, `FK` and
+`UK` mark primary, foreign and unique keys. Notes in quotes give `NOT NULL`
+and the main `CHECK` rule for each column.
+
 ```mermaid
 erDiagram
+    CATEGORIES ||--o{ ITEMS : "categorises"
+    ITEMS ||--o{ ITEM_ALIASES : "is also called"
+    ITEMS ||--o{ BASKET_ITEMS : "appears in"
     MEMBERS ||--o{ TRANSACTIONS : "makes"
-    TRANSACTIONS ||--o{ BASKET_ITEMS : "contains (cascade delete)"
-    ITEMS ||--o{ BASKET_ITEMS : "appears in (restrict delete)"
-    IMPORT_RUNS ||--o{ REJECTED_ROWS : "rejected (cascade delete)"
-    REJECTION_REASONS ||--o{ REJECTED_ROWS : "reason"
-    APP_SETTINGS ||..o{ AUDIT_LOG : "switches audit on/off"
+    CALENDAR_DATES ||--o{ TRANSACTIONS : "dates"
+    TRANSACTIONS ||--o{ BASKET_ITEMS : "contains"
+    IMPORT_RUNS |o--o{ TRANSACTIONS : "created"
+    IMPORT_RUNS |o--o{ BASKET_ITEMS : "created"
+    IMPORT_RUNS ||--o{ REJECTED_ROWS : "rejected"
+    REJECTION_REASONS ||--o{ REJECTED_ROWS : "explains"
 
     MEMBERS {
         INTEGER member_id PK
-        INTEGER member_number UK "from the dataset, > 0, immutable"
-        TEXT member_key UK "HMAC pseudonym, 'M' + 16 hex"
-        TEXT created_at
-        TEXT updated_at
-        INTEGER row_version "optimistic locking"
+        INTEGER member_number UK "NOT NULL, > 0, immutable"
+        TEXT member_key UK "NOT NULL, HMAC pseudonym"
+        TEXT created_at "NOT NULL, UTC"
+        TEXT updated_at "NOT NULL, set by trigger"
+        INTEGER row_version "NOT NULL, >= 1"
+    }
+    CATEGORIES {
+        INTEGER category_id PK
+        TEXT category_name UK "NOT NULL, 1-60 chars"
+        TEXT category_group "NOT NULL, 7 allowed values"
     }
     ITEMS {
         INTEGER item_id PK
-        TEXT item_name "display name, trimmed, single spaces"
-        TEXT item_key UK "lower(item_name)"
-        TEXT created_at
-        TEXT updated_at
-        INTEGER row_version
+        TEXT item_name "NOT NULL, 1-100 chars, trimmed"
+        TEXT item_key UK "NOT NULL, lower(item_name)"
+        INTEGER category_id FK "NOT NULL, default 1"
+        TEXT created_at "NOT NULL"
+        TEXT updated_at "NOT NULL"
+        INTEGER row_version "NOT NULL, >= 1"
+    }
+    ITEM_ALIASES {
+        INTEGER alias_id PK
+        INTEGER item_id FK "NOT NULL"
+        TEXT alias_name "NOT NULL, 1-100 chars"
+        TEXT alias_key UK "NOT NULL, lower(alias_name)"
+        TEXT created_at "NOT NULL"
+    }
+    CALENDAR_DATES {
+        TEXT calendar_date PK "YYYY-MM-DD"
+        INTEGER year "NOT NULL"
+        INTEGER quarter "NOT NULL, 1-4"
+        INTEGER month "NOT NULL, 1-12"
+        TEXT month_name "NOT NULL, Jan-Dec"
+        INTEGER day_of_month "NOT NULL"
+        INTEGER day_of_week "NOT NULL, 0 = Mon"
+        TEXT day_name "NOT NULL, Mon-Sun"
+        INTEGER week_of_year "NOT NULL"
+        INTEGER is_weekend "NOT NULL, 0 or 1"
     }
     TRANSACTIONS {
         INTEGER transaction_id PK
-        TEXT basket_code UK "member_number + '_' + purchase_date"
-        INTEGER member_id FK
-        TEXT purchase_date "ISO YYYY-MM-DD, real date"
-        TEXT created_at
-        TEXT updated_at
-        INTEGER row_version
+        TEXT basket_code UK "NOT NULL, member_date"
+        INTEGER member_id FK "NOT NULL, UK with date"
+        TEXT purchase_date FK "NOT NULL, UK with member"
+        TEXT entry_source "NOT NULL, import or manual"
+        INTEGER import_run_id FK "NULL when manual"
+        TEXT created_at "NOT NULL"
+        TEXT updated_at "NOT NULL"
+        INTEGER row_version "NOT NULL, >= 1"
     }
     BASKET_ITEMS {
         INTEGER basket_item_id PK
-        INTEGER transaction_id FK
-        INTEGER item_id FK
-        INTEGER quantity "1 to 999, collapsed duplicates"
-        TEXT created_at
-        TEXT updated_at
-        INTEGER row_version
+        INTEGER transaction_id FK "NOT NULL, UK with item"
+        INTEGER item_id FK "NOT NULL, UK with basket"
+        INTEGER quantity "NOT NULL, 1-999"
+        TEXT entry_source "NOT NULL, import or manual"
+        INTEGER import_run_id FK "NULL when manual"
+        TEXT created_at "NOT NULL"
+        TEXT updated_at "NOT NULL"
+        INTEGER row_version "NOT NULL, >= 1"
     }
     IMPORT_RUNS {
         INTEGER run_id PK
-        TEXT source_name "base name only, no path"
-        TEXT source_sha256
-        TEXT status "running, succeeded, failed"
-        INTEGER rows_read
-        INTEGER rows_rejected
-        INTEGER duplicates_collapsed
-        TEXT error_message "required when failed"
+        TEXT source_name "NOT NULL, file name only"
+        TEXT source_sha256 "NOT NULL, 64 hex"
+        TEXT status "NOT NULL, running/succeeded/failed"
+        INTEGER rows_read "NOT NULL, >= 0"
+        INTEGER rows_rejected "NOT NULL, >= 0"
+        INTEGER duplicates_collapsed "NOT NULL, >= 0"
+        INTEGER names_standardised "NOT NULL, >= 0"
+        INTEGER members_loaded "NOT NULL, >= 0"
+        INTEGER items_loaded "NOT NULL, >= 0"
+        INTEGER baskets_loaded "NOT NULL, >= 0"
+        INTEGER lines_loaded "NOT NULL, >= 0"
+        TEXT error_message "required if failed"
+        TEXT started_at "NOT NULL"
+        TEXT finished_at "NULL while running"
     }
     REJECTED_ROWS {
         INTEGER rejected_row_id PK
-        INTEGER run_id FK
-        INTEGER source_row_number "header is row 1"
-        TEXT reason_code FK
-        TEXT raw_member "truncated to 100 chars"
-        TEXT raw_date
-        TEXT raw_item
+        INTEGER run_id FK "NOT NULL"
+        INTEGER source_row_number "NOT NULL, >= 2"
+        TEXT reason_code FK "NOT NULL"
+        TEXT raw_member "max 100 chars"
+        TEXT raw_date "max 100 chars"
+        TEXT raw_item "max 100 chars"
     }
     REJECTION_REASONS {
-        TEXT reason_code PK
-        TEXT description
+        TEXT reason_code PK "snake_case"
+        TEXT description "NOT NULL"
     }
     AUDIT_LOG {
         INTEGER audit_id PK
-        TEXT table_name
-        TEXT action "INSERT, UPDATE, DELETE"
-        INTEGER record_id
-        TEXT details "JSON, member_key only"
-        TEXT changed_at
+        TEXT table_name "NOT NULL, audited table"
+        TEXT action "NOT NULL, INSERT/UPDATE/DELETE"
+        INTEGER record_id "NOT NULL, row id in table_name"
+        TEXT details "NOT NULL, JSON, no member numbers"
+        TEXT changed_at "NOT NULL"
     }
     APP_SETTINGS {
         INTEGER setting_id PK "always 1"
-        INTEGER min_group_size "small-cell suppression"
-        INTEGER audit_enabled
-        TEXT pseudonym_key_fingerprint
-        TEXT min_purchase_date
+        INTEGER min_group_size "NOT NULL, 1-1000"
+        INTEGER audit_enabled "NOT NULL, 0 or 1"
+        TEXT pseudonym_key_fingerprint "16 hex, key not stored"
+        TEXT min_purchase_date "NOT NULL"
+        TEXT updated_at "NOT NULL"
     }
 ```
 
+### Relationships
+
+Every relationship is a real `FOREIGN KEY` in `schema.sql`, and
+`test_schema_relationships.py` checks that the list below matches the
+database exactly and that every foreign key column has an index.
+
+| Parent (one) | Child (many) | Foreign key | Cardinality | On delete |
+|---|---|---|---|---|
+| `categories` | `items` | `items.category_id` | exactly one category per item; a category has 0..n items | RESTRICT |
+| `items` | `item_aliases` | `item_aliases.item_id` | an item has 0..n aliases | CASCADE |
+| `items` | `basket_items` | `basket_items.item_id` | an item is in 0..n basket lines | RESTRICT |
+| `members` | `transactions` | `transactions.member_id` | a member has 0..n baskets, at most one per date | RESTRICT |
+| `calendar_dates` | `transactions` | `transactions.purchase_date` | a date has 0..n baskets | RESTRICT |
+| `transactions` | `basket_items` | `basket_items.transaction_id` | a basket has 0..n lines (empty baskets are allowed while being built) | CASCADE |
+| `import_runs` | `transactions` | `transactions.import_run_id` | 0..1: NULL for manual baskets | RESTRICT |
+| `import_runs` | `basket_items` | `basket_items.import_run_id` | 0..1: NULL for manual lines | RESTRICT |
+| `import_runs` | `rejected_rows` | `rejected_rows.run_id` | a run has 0..n rejected rows | CASCADE |
+| `rejection_reasons` | `rejected_rows` | `rejected_rows.reason_code` | a reason explains 0..n rows | RESTRICT |
+
+`members` to `items` is many-to-many, resolved through `transactions` and
+`basket_items`: `basket_items` is the associative entity with its own
+attribute, `quantity`.
+
+`audit_log` and `app_settings` have no foreign keys on purpose. The audit log
+must keep the history of rows that have since been deleted, so `record_id`
+cannot reference them, and `table_name` says which table it belongs to.
+`app_settings` is a single configuration row.
+
 ## Tables
 
-| Table | Purpose | Key rules |
-|---|---|---|
-| `members` | One row per loyalty-card member. | `member_number` is a positive integer and never changes; `member_key` is the keyed pseudonym used outside the system. |
-| `items` | The product catalogue (167 items after cleaning). | `item_key = lower(item_name)` is unique, so `cream cheese` and `Cream Cheese ` cannot both exist. Names are 1 to 100 characters, trimmed, with no double spaces or control characters. |
-| `transactions` | One row per basket: one member on one date (14,963 rows). | `UNIQUE (member_id, purchase_date)`; `basket_code` is unique and must equal `<member_number>_<purchase_date>`. |
-| `basket_items` | One row per item in a basket (38,006 rows). | `UNIQUE (transaction_id, item_id)`; `quantity` holds collapsed duplicate rows and is 1 to 999. |
-| `import_runs` | One row per import attempt, including failed ones. | Status moves only from `running` to `succeeded` or `failed`; a failed run must say why. |
-| `rejected_rows` | Source rows the cleaner refused, with the reason. | Linked to its run and to a reason in `rejection_reasons`. |
-| `rejection_reasons` | Fixed list of seven rejection codes. | Lookup table so the cleaning report groups consistently. |
-| `audit_log` | Append-only history of every insert, update and delete. | Written only by triggers; updates and deletes are blocked. |
-| `app_settings` | Database-level settings, exactly one row. | Changes are always audited. |
+There are 12 tables in four groups.
 
-The four core tables match FR-11. The other five support provenance (FR-09),
-auditing and privacy.
+| Group | Table | Purpose | Key rules |
+|---|---|---|---|
+| Core | `members` | One row per loyalty-card member (3,898). | `member_number` is a positive integer and never changes; `member_key` is the keyed pseudonym used outside the system. |
+| Core | `items` | The product catalogue (167 items after cleaning). | `item_key = lower(item_name)` is unique, so `cream cheese` and `Cream Cheese ` cannot both exist. Every item has a category. |
+| Core | `transactions` | One row per basket: one member on one date (14,963). | `UNIQUE (member_id, purchase_date)`; `basket_code` must equal `<member_number>_<purchase_date>`; records whether it was imported or typed in. |
+| Core | `basket_items` | One row per item in a basket (38,006). | `UNIQUE (transaction_id, item_id)`; `quantity` holds collapsed duplicate rows and is 1 to 999. |
+| Reference | `categories` | 18 product categories in 7 groups, so analysis can work above item level. | Seeded in `schema.sql`; row 1, "Uncategorised", is the protected fallback. |
+| Reference | `item_aliases` | Other names for an item, such as "yoghurt" for "yogurt". | An alias can never equal an item name, so a typed name always means one item. |
+| Reference | `calendar_dates` | Date dimension: year, quarter, month, weekday, week, weekend flag (728 dates). | Filled by trigger; each attribute is tied to the date by a `CHECK`; read-only. |
+| Reference | `rejection_reasons` | The seven reasons a source row can be rejected. | Lookup table so the cleaning report groups consistently. |
+| Provenance | `import_runs` | One row per import attempt, including failed ones. | Status moves only from `running` to a final state; runs cannot be deleted. |
+| Provenance | `rejected_rows` | Source rows the cleaner refused, with the reason and row number. | Linked to its run and reason. |
+| Governance | `audit_log` | Append-only history of every insert, update and delete. | Written only by triggers; updates and deletes are blocked. |
+| Governance | `app_settings` | Database-level settings, exactly one row. | Changes are always audited. |
+
+### Why these tables, and why not others
+
+The first design had the four core tables only. Reviewing it against the
+scenarios the system must handle added four tables and two provenance
+columns:
+
+| Scenario | Problem with four tables | Change |
+|---|---|---|
+| "Which kinds of product sell together?" "Is fresh food bought on weekdays?" | 167 items are too many to compare; there was no grouping. | `categories` (with `category_group`) and `items.category_id`. The mapping is hand-written and is an assumption, so it lives in reviewed code and can be changed per item with `set_item_category()`. |
+| A user types "yoghurt" or "UHT milk" for an item that exists as "yogurt" or "UHT-milk". | A near-duplicate item would be created and split the statistics. | `item_aliases`, used by both CRUD and import. |
+| Weekday, weekend, quarter and week analysis. | Every query had to repeat `strftime` logic. | `calendar_dates`, a standard date dimension, filled automatically. |
+| "Was this basket imported or typed in, and by which import?" | No lineage; a manual correction looked like source data. | `entry_source` and `import_run_id` on `transactions` and `basket_items`, linked to `import_runs`. |
+
+Tables considered and **not** added:
+
+| Candidate | Why not |
+|---|---|
+| `users` and `roles` | The requirements describe one local analyst with no login (02_architecture, physical view). A users table with no authentication would only look like access control. The audit log is ready for it: an `actor_user_id` column can be added when authentication exists. |
+| `stores` / `locations` | The dataset has no store field; a table would hold one invented row. |
+| `prices`, `promotions`, `payments` | No price or payment data exists; inventing it would mislead the analysis. |
+| Member demographics | Not in the data, and collecting it would go against data minimisation. |
+| A separate `item_pairs` table | Pair statistics change with every edit; a view (`v_item_pairs`) is always correct, and the full file takes about 0.03 s to compute. |
 
 ## Normalisation
 
@@ -135,7 +238,13 @@ give no place for basket-level facts. The schema is in third normal form:
 - **2NF:** `basket_items` has a single-column key, and its natural key
   `(transaction_id, item_id)` determines `quantity` only.
 - **3NF:** the item's name depends on `item_id` alone (in `items`); the
-  member's pseudonym depends on `member_id` alone (in `members`).
+  member's pseudonym depends on `member_id` alone (in `members`); a
+  category's group depends on `category_id` alone (in `categories`).
+
+The calendar's derived columns (`year`, `day_name`, ...) are functionally
+dependent on `calendar_date`. Storing them is the usual star-schema choice
+for a date dimension; the `CHECK` constraints make them impossible to get
+wrong, so the redundancy cannot cause update anomalies.
 
 `basket_code` is a deliberate, controlled redundancy: it can be derived from
 the member and date, but the requirements use it as the human-readable basket
@@ -149,8 +258,10 @@ counts any row where it is not.
 - Primary keys on every table, and foreign keys on every reference.
 - `ON DELETE CASCADE` from `transactions` to `basket_items`: deleting a basket
   deletes its lines (FR-17).
-- `ON DELETE RESTRICT` from `basket_items` to `items` and from `transactions`
-  to `members`: an item or member still in use cannot be deleted by mistake.
+- `ON DELETE CASCADE` from `items` to `item_aliases` and from `import_runs`
+  to `rejected_rows`.
+- `ON DELETE RESTRICT` everywhere else: an item, member, category, date or
+  import run that is still referenced cannot be deleted by mistake.
 - `CHECK` constraints on formats and ranges: ISO dates that are real calendar
   dates (`date(x) = x` rejects `2015-02-30`), positive member numbers stored
   as integers (`typeof(...) = 'integer'`), quantities from 1 to 999, the
@@ -161,26 +272,31 @@ counts any row where it is not.
 
 | Group | Triggers | Rule |
 |---|---|---|
+| Reference data | `transactions_fill_calendar_insert/update` | Creates the calendar row for each new basket date. |
+| Reference data | `calendar_dates_immutable`, `categories_fallback_protected_delete/update` | Calendar rows never change; "Uncategorised" cannot be removed or renamed. |
+| Reference data | `item_aliases_not_an_item_insert/update`, `items_not_an_alias_insert/update` | An alias and an item can never share a name. |
 | Identity | `members_identity_immutable` | A member's number and pseudonym cannot be edited. |
-| Consistency | `transactions_basket_code_insert`, `transactions_basket_code_update` | `basket_code` always equals member number + date. |
-| Date range | `transactions_date_in_range_insert`, `transactions_date_in_range_update` | No future dates and nothing before `app_settings.min_purchase_date`. (`date('now')` is not allowed in a `CHECK`, so this has to be a trigger.) |
+| Consistency | `transactions_basket_code_insert/update` | `basket_code` always equals member number + date. |
+| Date range | `transactions_date_in_range_insert/update` | No future dates and nothing before `app_settings.min_purchase_date`. (`date('now')` is not allowed in a `CHECK`, so this has to be a trigger.) |
 | Line rules | `basket_items_basket_immutable`, `basket_items_requires_basket` | A line cannot jump to another basket; a line cannot be added to a missing basket or item even if foreign keys were switched off on that connection. |
+| Provenance | `transactions_provenance_immutable`, `basket_items_provenance_immutable`, `import_runs_no_delete`, `import_runs_status_transition` | Where a row came from is fixed; import history is permanent; a finished run cannot be reopened. |
 | Optimistic locking | `*_version_check` (4) | Any update of a business column must raise `row_version` by exactly one. |
 | Timestamps | `*_touch_updated_at` (5), `basket_items_touch_basket_insert/delete` | `updated_at` is set by the database; adding or removing a line also bumps the basket's version. |
-| Audit | `audit_*` (12) | Every insert, update and delete on the core tables and settings is written to `audit_log` as JSON. |
+| Audit | `audit_*` (17) | Every insert, update and delete on members, items, aliases, categories, baskets, lines and settings is written to `audit_log` as JSON. |
 | Audit protection | `audit_log_no_update`, `audit_log_no_delete` | The audit log is append-only. |
-| Provenance | `import_runs_status_transition` | A finished import run cannot be reopened. |
 | Privacy | `app_settings_pseudonym_key_locked` | The pseudonym key cannot be swapped while members exist. |
 
-There are 34 triggers in total. Each one raises a short code such as
+There are 51 triggers in total. Each one raises a short code such as
 `basket_code_mismatch`, and `database/errors.py` turns that code into a typed
 exception with a plain-English message for the user.
 
 ### Indexes
 
-`UNIQUE` constraints already index member number, member key, item key,
-basket code, `(member_id, purchase_date)` and `(transaction_id, item_id)`.
-Five more indexes support the common filters:
+Primary keys and `UNIQUE` constraints already index member number, member
+key, item key, alias key, category name, calendar date, basket code,
+`(member_id, purchase_date)` and `(transaction_id, item_id)`. Ten more
+indexes cover the remaining foreign keys and common filters, so no join or
+`ON DELETE` check has to scan a whole table:
 
 | Index | Used by |
 |---|---|
@@ -189,15 +305,20 @@ Five more indexes support the common filters:
 | `idx_items_name (item_name COLLATE NOCASE)` | item sorting and search |
 | `idx_rejected_rows_reason` | the cleaning report |
 | `idx_audit_log_record` | history of one record |
+| `idx_items_category`, `idx_item_aliases_item` | category analysis, alias lookups, cascades |
+| `idx_transactions_import_run`, `idx_basket_items_import_run` | lineage ("what did import 3 load?") |
+| `idx_rejected_rows_reason_code` | the `rejection_reasons` foreign key |
 
 ## Views
 
 | View | Exposes member numbers? | Purpose |
 |---|---|---|
-| `v_basket_lines` | yes (internal) | One row per line with year, month and item; base of the search screen. |
+| `v_basket_lines` | yes (internal) | One row per line with year, month, weekday, item and category; base of the search screen. |
 | `v_basket_summary` | yes (internal) | One row per basket with distinct items and total quantity, including empty baskets. |
 | `v_basket_lines_pseudonymised` | no | Lines keyed by `member_key`, for exports and ML features. |
-| `v_item_popularity` | no | Baskets, units and members per item (FR-21). |
+| `v_item_popularity` | no | Baskets, units and members per item, with its category (FR-21). |
+| `v_category_popularity` | no | Items, baskets and units per category. |
+| `v_weekday_activity` | no | Baskets per weekday, from the calendar. |
 | `v_member_activity` | no | Baskets, lines and items per `member_key` (FR-22). |
 | `v_daily_activity`, `v_monthly_activity` | no | Activity over time (FR-23). |
 | `v_basket_size_distribution` | no | Baskets by size (FR-24). |
@@ -205,7 +326,7 @@ Five more indexes support the common filters:
 | `v_repeat_purchases` | no | Buyers and repeat buyers per item (FR-27). |
 | `v_item_monthly_public` | no | Monthly item counts with small-cell suppression. |
 | `v_summary_counts` | no | Headline counts (FR-20). |
-| `v_empty_baskets`, `v_unused_items`, `v_members_without_baskets`, `v_data_quality` | no | Data quality checks that should all be zero after a clean import. |
+| `v_empty_baskets`, `v_unused_items`, `v_members_without_baskets`, `v_data_quality` | no | Data quality checks; all zero after a clean import except `uncategorised_items` (1: "organic products", which spans every aisle). |
 | `v_rejection_summary` | no | Rejected rows per run and reason (FR-09). |
 
 `basket_count` in `v_item_popularity` counts presence in a basket and
@@ -292,7 +413,8 @@ unchanged, and they try `DROP`, `ATTACH`, `PRAGMA`, stacked statements,
 | `database/read_only.py` | `authorizer`, `Deadline` | Guards for free-form SQL. |
 | `repositories/ports.py` | `BasketSource`, `ImportRepository`, `BasketRepository`, `AnalyticsQueries` | The `typing.Protocol` ports that services depend on. |
 | `repositories/sqlite_import_repository.py` | `SqliteImportRepository` | Stores a cleaned dataset in one transaction. |
-| `repositories/sqlite_basket_repository.py` | `SqliteBasketRepository` | CRUD for members, items, baskets and lines; erasure; data for the graph. |
+| `repositories/sqlite_basket_repository.py` | `SqliteBasketRepository` | CRUD for members, items, categories, aliases, baskets and lines; erasure; data for the graph. |
+| `ingestion/item_categories.py` | `CATEGORIES`, `category_for()` | The hand-written item-to-category mapping. |
 | `repositories/sqlite_analytics_queries.py` | `SqliteAnalyticsQueries` | Search and filters, the predefined query catalogue, read-only SQL. |
 | `privacy.py` | `Pseudonymiser`, `RedactingFilter` | Keyed pseudonyms and log redaction. |
 | `config.py` | `AppConfig` | Typed settings from `config/settings.toml`. |
@@ -360,10 +482,15 @@ disappear. The full file imports in about 0.7 seconds, well inside the
 | Two users editing the same line or basket | Second edit gets `ConcurrencyError`; a deleted row gives `NotFoundError` | `test_basket_repository.py` |
 | Two writers at the same moment | Second waits, then `ConcurrencyError` | `test_database_manager.py` |
 | SQL injection in item names, codes, parameters, sort columns and free-form SQL | Stored or rejected safely | several |
+| A synonym typed by a user or present in a later file | Resolves to the existing item; quantities are merged | `test_basket_repository.py`, `test_import_repository.py` |
+| A new item with no known category | Goes to "Uncategorised" and can be moved later (with version check) | `test_basket_repository.py` |
+| Calendar attributes that disagree with the date; editing the calendar | Rejected by `CHECK` and trigger | `test_schema_relationships.py` |
+| Deleting an import run, or rewriting where a row came from | Blocked | `test_schema_relationships.py` |
+| Manual baskets surviving a re-import | Keep `entry_source = 'manual'` | `test_import_repository.py` |
 | Empty database | Every view and predefined query runs and returns no rows or zeros | `test_analytics_queries.py`, `test_schema.py` |
 | A different pseudonym key | Refused before any member is written | `test_basket_repository.py` |
 
-There are 272 tests. Run them with `pytest`; the real-dataset check
+There are 307 tests. Run them with `pytest`; the real-dataset check
 (`pytest -m dataset`) runs only when the CSV is in `data/raw/`.
 
 ## Example queries and results
@@ -373,20 +500,49 @@ These come from the predefined catalogue in
 
 ```sql
 -- top_items (limit 5)
-SELECT item_name, basket_count, total_quantity, member_count, basket_share_pct
+SELECT item_name, category_name, basket_count, total_quantity, member_count,
+       basket_share_pct
 FROM v_item_popularity
 WHERE basket_count > 0
 ORDER BY basket_count DESC, item_name
 LIMIT :limit;
 ```
 
-| item_name | basket_count | total_quantity | member_count | basket_share_pct |
-|---|---|---|---|---|
-| whole milk | 2363 | 2502 | 1786 | 15.792 |
-| other vegetables | 1827 | 1898 | 1468 | 12.21 |
-| rolls/buns | 1646 | 1716 | 1363 | 11.0 |
-| soda | 1453 | 1514 | 1222 | 9.711 |
-| yogurt | 1285 | 1334 | 1103 | 8.588 |
+| item_name | category_name | basket_count | total_quantity | member_count | basket_share_pct |
+|---|---|---|---|---|---|
+| whole milk | Dairy and eggs | 2363 | 2502 | 1786 | 15.792 |
+| other vegetables | Fruit and vegetables | 1827 | 1898 | 1468 | 12.21 |
+| rolls/buns | Bakery | 1646 | 1716 | 1363 | 11.0 |
+| soda | Soft and hot drinks | 1453 | 1514 | 1222 | 9.711 |
+| yogurt | Dairy and eggs | 1285 | 1334 | 1103 | 8.588 |
+
+```sql
+-- category_popularity (first 5 of 18)
+SELECT category_name, category_group, item_count, basket_count, total_quantity,
+       basket_share_pct
+FROM v_category_popularity
+ORDER BY basket_count DESC, category_name;
+```
+
+| category_name | category_group | item_count | basket_count | total_quantity | basket_share_pct |
+|---|---|---|---|---|---|
+| Dairy and eggs | Chilled and frozen | 13 | 6340 | 7684 | 42.371 |
+| Fruit and vegetables | Fresh food | 11 | 5724 | 6707 | 38.254 |
+| Bakery | Fresh food | 9 | 3828 | 4267 | 25.583 |
+| Meat and poultry | Fresh food | 12 | 3710 | 4032 | 24.794 |
+| Soft and hot drinks | Drinks | 9 | 3624 | 4034 | 24.22 |
+
+```sql
+-- weekday_activity
+SELECT day_name, is_weekend, days_with_baskets, basket_count, baskets_per_day, line_count
+FROM v_weekday_activity
+ORDER BY day_of_week;
+```
+
+Every weekday has 104 trading days and between 19.9 and 21.0 baskets per
+day, with no weekend peak. Real supermarket data usually shows a clear weekly
+pattern, so this flatness suggests the dataset may be synthetic or resampled.
+That limits what weekday analysis can claim and is worth noting in the report.
 
 ```sql
 -- top_item_pairs (limit 5)

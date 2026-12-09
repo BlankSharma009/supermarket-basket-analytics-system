@@ -7,12 +7,14 @@
 -- once on an empty database, inside a single transaction.
 --
 -- Sections
---   1. Settings and reference tables
---   2. Core tables: members, items, transactions, basket_items
---   3. Import provenance: import_runs, rejected_rows
+--   1. Settings and reference tables: app_settings, rejection_reasons,
+--      categories, calendar_dates
+--   2. Import provenance: import_runs, rejected_rows
+--   3. Core tables: members, items, item_aliases, transactions, basket_items
 --   4. Audit log
 --   5. Indexes
---   6. Triggers: integrity, timestamps and optimistic locking, audit
+--   6. Triggers: reference data, integrity, timestamps and optimistic
+--      locking, audit
 --   7. Views: internal analyst views, privacy-safe views, data quality views
 --
 -- Conventions
@@ -74,81 +76,71 @@ INSERT INTO rejection_reasons (reason_code, description) VALUES
     ('missing_item',        'itemDescription is blank or only whitespace'),
     ('invalid_item',        'itemDescription is too long or contains control characters');
 
--- -----------------------------------------------------------------------------
--- 2. Core tables
--- -----------------------------------------------------------------------------
-
--- A loyalty-card member. member_number comes from the dataset and is already
--- pseudonymous; member_key is a second, keyed pseudonym (HMAC-SHA256) used by
--- every privacy-safe view and export, so outputs cannot be joined back to the
--- source file without the secret key.
-CREATE TABLE members (
-    member_id               INTEGER PRIMARY KEY,
-    member_number           INTEGER NOT NULL UNIQUE
-                            CHECK (typeof(member_number) = 'integer'
-                                   AND member_number > 0),
-    member_key              TEXT NOT NULL UNIQUE
-                            CHECK (length(member_key) = 17
-                                   AND substr(member_key, 1, 1) = 'M'
-                                   AND substr(member_key, 2) NOT GLOB '*[^0-9a-f]*'),
-    created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    row_version             INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1)
+-- Product categories. The dataset has none, so they are reference data
+-- maintained by analysts (initial mapping in ingestion/item_categories.py).
+-- Row 1 is the fallback for items nobody has categorised yet.
+CREATE TABLE categories (
+    category_id             INTEGER PRIMARY KEY,
+    category_name           TEXT NOT NULL UNIQUE COLLATE NOCASE
+                            CHECK (length(category_name) BETWEEN 1 AND 60
+                                   AND category_name = trim(category_name)),
+    category_group          TEXT NOT NULL
+                            CHECK (category_group IN ('Fresh food', 'Chilled and frozen',
+                                                      'Food cupboard', 'Drinks', 'Household',
+                                                      'Personal care', 'Other'))
 );
 
--- A product. item_key is the normalised matching key (lower case, trimmed,
--- single spaces); item_name is the display name. The CHECKs make it impossible
--- to store 'cream cheese ' and 'cream cheese' as two items.
-CREATE TABLE items (
-    item_id                 INTEGER PRIMARY KEY,
-    item_name               TEXT NOT NULL
-                            CHECK (length(item_name) BETWEEN 1 AND 100
-                                   AND item_name = trim(item_name)
-                                   AND instr(item_name, '  ') = 0
-                                   AND item_name NOT GLOB ('*[' || char(1) || '-' || char(31) || char(127) || ']*')),
-    item_key                TEXT NOT NULL UNIQUE
-                            CHECK (item_key = lower(item_name)),
-    created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    row_version             INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1)
-);
+INSERT INTO categories (category_id, category_name, category_group) VALUES
+    (1,  'Uncategorised',               'Other'),
+    (2,  'Fruit and vegetables',        'Fresh food'),
+    (3,  'Meat and poultry',            'Fresh food'),
+    (4,  'Fish',                        'Fresh food'),
+    (5,  'Bakery',                      'Fresh food'),
+    (6,  'Dairy and eggs',              'Chilled and frozen'),
+    (7,  'Cheese',                      'Chilled and frozen'),
+    (8,  'Frozen food',                 'Chilled and frozen'),
+    (9,  'Cupboard staples',            'Food cupboard'),
+    (10, 'Sweets and snacks',           'Food cupboard'),
+    (11, 'Ready meals and convenience', 'Food cupboard'),
+    (12, 'Soft and hot drinks',         'Drinks'),
+    (13, 'Beer, wine and spirits',      'Drinks'),
+    (14, 'Cleaning and household',      'Household'),
+    (15, 'Pet care',                    'Household'),
+    (16, 'Garden and seasonal',         'Other'),
+    (17, 'Personal care',               'Personal care'),
+    (18, 'Newspapers and media',        'Other');
 
--- One basket: everything one member bought on one date. basket_code is the
--- human-readable identifier '<member_number>_<YYYY-MM-DD>' (requirement FR-08)
--- and a trigger keeps it consistent with member_id and purchase_date.
-CREATE TABLE transactions (
-    transaction_id          INTEGER PRIMARY KEY,
-    basket_code             TEXT NOT NULL UNIQUE
-                            CHECK (basket_code GLOB '[1-9]*_[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
-    member_id               INTEGER NOT NULL,
-    purchase_date           TEXT NOT NULL
-                            CHECK (purchase_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
-                                   AND date(purchase_date) = purchase_date),
-    created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    row_version             INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1),
-    UNIQUE (member_id, purchase_date),
-    FOREIGN KEY (member_id) REFERENCES members (member_id) ON DELETE RESTRICT
-);
-
--- One item in one basket. Exact duplicate source rows are collapsed into
--- quantity (FR-07), so (transaction_id, item_id) is unique.
-CREATE TABLE basket_items (
-    basket_item_id          INTEGER PRIMARY KEY,
-    transaction_id          INTEGER NOT NULL,
-    item_id                 INTEGER NOT NULL,
-    quantity                INTEGER NOT NULL DEFAULT 1
-                            CHECK (typeof(quantity) = 'integer' AND quantity BETWEEN 1 AND 999),
-    created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    row_version             INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1),
-    UNIQUE (transaction_id, item_id),
-    FOREIGN KEY (transaction_id) REFERENCES transactions (transaction_id) ON DELETE CASCADE,
-    FOREIGN KEY (item_id) REFERENCES items (item_id) ON DELETE RESTRICT
+-- Calendar (date dimension). One row per date that any basket uses, filled
+-- automatically by a trigger on transactions. Every derived column is tied to
+-- calendar_date by a CHECK, so the table can never disagree with the date.
+-- day_of_week: 0 = Monday ... 6 = Sunday. week_of_year: %W (Monday-based).
+CREATE TABLE calendar_dates (
+    calendar_date           TEXT PRIMARY KEY
+                            CHECK (calendar_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+                                   AND date(calendar_date) = calendar_date),
+    year                    INTEGER NOT NULL
+                            CHECK (year = CAST(strftime('%Y', calendar_date) AS INTEGER)),
+    quarter                 INTEGER NOT NULL
+                            CHECK (quarter = (CAST(strftime('%m', calendar_date) AS INTEGER) + 2) / 3),
+    month                   INTEGER NOT NULL
+                            CHECK (month = CAST(strftime('%m', calendar_date) AS INTEGER)),
+    month_name              TEXT NOT NULL
+                            CHECK (month_name = substr('JanFebMarAprMayJunJulAugSepOctNovDec',
+                                                       3 * month - 2, 3)),
+    day_of_month            INTEGER NOT NULL
+                            CHECK (day_of_month = CAST(strftime('%d', calendar_date) AS INTEGER)),
+    day_of_week             INTEGER NOT NULL
+                            CHECK (day_of_week = (CAST(strftime('%w', calendar_date) AS INTEGER) + 6) % 7),
+    day_name                TEXT NOT NULL
+                            CHECK (day_name = substr('MonTueWedThuFriSatSun', 3 * day_of_week + 1, 3)),
+    week_of_year            INTEGER NOT NULL
+                            CHECK (week_of_year = CAST(strftime('%W', calendar_date) AS INTEGER)),
+    is_weekend              INTEGER NOT NULL
+                            CHECK (is_weekend = (day_of_week >= 5))
 );
 
 -- -----------------------------------------------------------------------------
--- 3. Import provenance
+-- 2. Import provenance
 -- -----------------------------------------------------------------------------
 
 -- One row per import attempt. Only the file's base name and SHA-256 are kept,
@@ -197,6 +189,110 @@ CREATE TABLE rejected_rows (
 );
 
 -- -----------------------------------------------------------------------------
+-- 3. Core tables
+-- -----------------------------------------------------------------------------
+
+-- A loyalty-card member. member_number comes from the dataset and is already
+-- pseudonymous; member_key is a second, keyed pseudonym (HMAC-SHA256) used by
+-- every privacy-safe view and export, so outputs cannot be joined back to the
+-- source file without the secret key.
+CREATE TABLE members (
+    member_id               INTEGER PRIMARY KEY,
+    member_number           INTEGER NOT NULL UNIQUE
+                            CHECK (typeof(member_number) = 'integer'
+                                   AND member_number > 0),
+    member_key              TEXT NOT NULL UNIQUE
+                            CHECK (length(member_key) = 17
+                                   AND substr(member_key, 1, 1) = 'M'
+                                   AND substr(member_key, 2) NOT GLOB '*[^0-9a-f]*'),
+    created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    row_version             INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1)
+);
+
+-- A product. item_key is the normalised matching key (lower case, trimmed,
+-- single spaces); item_name is the display name. The CHECKs make it impossible
+-- to store 'cream cheese ' and 'cream cheese' as two items.
+CREATE TABLE items (
+    item_id                 INTEGER PRIMARY KEY,
+    item_name               TEXT NOT NULL
+                            CHECK (length(item_name) BETWEEN 1 AND 100
+                                   AND item_name = trim(item_name)
+                                   AND instr(item_name, '  ') = 0
+                                   AND item_name NOT GLOB ('*[' || char(1) || '-' || char(31) || char(127) || ']*')),
+    item_key                TEXT NOT NULL UNIQUE
+                            CHECK (item_key = lower(item_name)),
+    category_id             INTEGER NOT NULL DEFAULT 1,
+    created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    row_version             INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1),
+    FOREIGN KEY (category_id) REFERENCES categories (category_id) ON DELETE RESTRICT
+);
+
+-- Other names for an item, e.g. 'yoghurt' -> 'yogurt' or a supplier's code
+-- name. When a user types an alias, the repositories use the item it points
+-- to instead of creating a near-duplicate item. alias_key is normalised like
+-- item_key, and triggers stop an alias and an item sharing a key.
+CREATE TABLE item_aliases (
+    alias_id                INTEGER PRIMARY KEY,
+    item_id                 INTEGER NOT NULL,
+    alias_name              TEXT NOT NULL
+                            CHECK (length(alias_name) BETWEEN 1 AND 100
+                                   AND alias_name = trim(alias_name)
+                                   AND instr(alias_name, '  ') = 0),
+    alias_key               TEXT NOT NULL UNIQUE CHECK (alias_key = lower(alias_name)),
+    created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    FOREIGN KEY (item_id) REFERENCES items (item_id) ON DELETE CASCADE
+);
+
+-- One basket: everything one member bought on one date. basket_code is the
+-- human-readable identifier '<member_number>_<YYYY-MM-DD>' (requirement FR-08)
+-- and a trigger keeps it consistent with member_id and purchase_date.
+CREATE TABLE transactions (
+    transaction_id          INTEGER PRIMARY KEY,
+    basket_code             TEXT NOT NULL UNIQUE
+                            CHECK (basket_code GLOB '[1-9]*_[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    member_id               INTEGER NOT NULL,
+    purchase_date           TEXT NOT NULL
+                            CHECK (purchase_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+                                   AND date(purchase_date) = purchase_date),
+    created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    -- Provenance: the import run that created the basket, or NULL with
+    -- entry_source = 'manual' for baskets typed in through the CRUD screens.
+    entry_source            TEXT NOT NULL DEFAULT 'manual'
+                            CHECK (entry_source IN ('import', 'manual')),
+    import_run_id           INTEGER,
+    row_version             INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1),
+    UNIQUE (member_id, purchase_date),
+    CHECK ((entry_source = 'import') = (import_run_id IS NOT NULL)),
+    FOREIGN KEY (member_id) REFERENCES members (member_id) ON DELETE RESTRICT,
+    FOREIGN KEY (purchase_date) REFERENCES calendar_dates (calendar_date) ON DELETE RESTRICT,
+    FOREIGN KEY (import_run_id) REFERENCES import_runs (run_id) ON DELETE RESTRICT
+);
+
+-- One item in one basket. Exact duplicate source rows are collapsed into
+-- quantity (FR-07), so (transaction_id, item_id) is unique.
+CREATE TABLE basket_items (
+    basket_item_id          INTEGER PRIMARY KEY,
+    transaction_id          INTEGER NOT NULL,
+    item_id                 INTEGER NOT NULL,
+    quantity                INTEGER NOT NULL DEFAULT 1
+                            CHECK (typeof(quantity) = 'integer' AND quantity BETWEEN 1 AND 999),
+    created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    entry_source            TEXT NOT NULL DEFAULT 'manual'
+                            CHECK (entry_source IN ('import', 'manual')),
+    import_run_id           INTEGER,
+    row_version             INTEGER NOT NULL DEFAULT 1 CHECK (row_version >= 1),
+    UNIQUE (transaction_id, item_id),
+    CHECK ((entry_source = 'import') = (import_run_id IS NOT NULL)),
+    FOREIGN KEY (transaction_id) REFERENCES transactions (transaction_id) ON DELETE CASCADE,
+    FOREIGN KEY (item_id) REFERENCES items (item_id) ON DELETE RESTRICT,
+    FOREIGN KEY (import_run_id) REFERENCES import_runs (run_id) ON DELETE RESTRICT
+);
+
+-- -----------------------------------------------------------------------------
 -- 4. Audit log (append-only)
 -- -----------------------------------------------------------------------------
 
@@ -206,7 +302,8 @@ CREATE TABLE rejected_rows (
 CREATE TABLE audit_log (
     audit_id                INTEGER PRIMARY KEY,
     table_name              TEXT NOT NULL
-                            CHECK (table_name IN ('members', 'items', 'transactions',
+                            CHECK (table_name IN ('members', 'items', 'item_aliases',
+                                                  'categories', 'transactions',
                                                   'basket_items', 'app_settings')),
     action                  TEXT NOT NULL CHECK (action IN ('INSERT', 'UPDATE', 'DELETE')),
     record_id               INTEGER NOT NULL,
@@ -216,21 +313,133 @@ CREATE TABLE audit_log (
 
 -- -----------------------------------------------------------------------------
 -- 5. Indexes
---    UNIQUE constraints already index members.member_number,
---    members.member_key, items.item_key, transactions.basket_code,
---    transactions(member_id, purchase_date) and
---    basket_items(transaction_id, item_id).
+--    PRIMARY KEY and UNIQUE constraints already index members.member_number,
+--    members.member_key, items.item_key, item_aliases.alias_key,
+--    categories.category_name, calendar_dates.calendar_date,
+--    transactions.basket_code, transactions(member_id, purchase_date) and
+--    basket_items(transaction_id, item_id). Every foreign key column below
+--    is indexed so joins and ON DELETE checks do not scan whole tables.
 -- -----------------------------------------------------------------------------
 
 CREATE INDEX idx_transactions_purchase_date ON transactions (purchase_date);
 CREATE INDEX idx_basket_items_item ON basket_items (item_id, transaction_id);
 CREATE INDEX idx_items_name ON items (item_name COLLATE NOCASE);
 CREATE INDEX idx_rejected_rows_reason ON rejected_rows (run_id, reason_code);
+CREATE INDEX idx_rejected_rows_reason_code ON rejected_rows (reason_code);
 CREATE INDEX idx_audit_log_record ON audit_log (table_name, record_id);
+CREATE INDEX idx_items_category ON items (category_id);
+CREATE INDEX idx_item_aliases_item ON item_aliases (item_id);
+CREATE INDEX idx_transactions_import_run ON transactions (import_run_id);
+CREATE INDEX idx_basket_items_import_run ON basket_items (import_run_id);
 
 -- -----------------------------------------------------------------------------
 -- 6. Triggers
 -- -----------------------------------------------------------------------------
+
+-- 6.0 Reference data ---------------------------------------------------------
+
+-- Every basket date gets its calendar row automatically, so callers never
+-- have to maintain the date dimension. Malformed dates are skipped here and
+-- rejected by the CHECK on transactions.purchase_date instead.
+CREATE TRIGGER transactions_fill_calendar_insert
+BEFORE INSERT ON transactions
+WHEN date(NEW.purchase_date) IS NEW.purchase_date
+BEGIN
+    INSERT OR IGNORE INTO calendar_dates (
+        calendar_date, year, quarter, month, month_name, day_of_month,
+        day_of_week, day_name, week_of_year, is_weekend
+    )
+    VALUES (
+        NEW.purchase_date,
+        CAST(strftime('%Y', NEW.purchase_date) AS INTEGER),
+        (CAST(strftime('%m', NEW.purchase_date) AS INTEGER) + 2) / 3,
+        CAST(strftime('%m', NEW.purchase_date) AS INTEGER),
+        substr('JanFebMarAprMayJunJulAugSepOctNovDec',
+               3 * CAST(strftime('%m', NEW.purchase_date) AS INTEGER) - 2, 3),
+        CAST(strftime('%d', NEW.purchase_date) AS INTEGER),
+        (CAST(strftime('%w', NEW.purchase_date) AS INTEGER) + 6) % 7,
+        substr('MonTueWedThuFriSatSun',
+               3 * ((CAST(strftime('%w', NEW.purchase_date) AS INTEGER) + 6) % 7) + 1, 3),
+        CAST(strftime('%W', NEW.purchase_date) AS INTEGER),
+        (CAST(strftime('%w', NEW.purchase_date) AS INTEGER) + 6) % 7 >= 5
+    );
+END;
+
+CREATE TRIGGER transactions_fill_calendar_update
+BEFORE UPDATE OF purchase_date ON transactions
+WHEN date(NEW.purchase_date) IS NEW.purchase_date
+BEGIN
+    INSERT OR IGNORE INTO calendar_dates (
+        calendar_date, year, quarter, month, month_name, day_of_month,
+        day_of_week, day_name, week_of_year, is_weekend
+    )
+    VALUES (
+        NEW.purchase_date,
+        CAST(strftime('%Y', NEW.purchase_date) AS INTEGER),
+        (CAST(strftime('%m', NEW.purchase_date) AS INTEGER) + 2) / 3,
+        CAST(strftime('%m', NEW.purchase_date) AS INTEGER),
+        substr('JanFebMarAprMayJunJulAugSepOctNovDec',
+               3 * CAST(strftime('%m', NEW.purchase_date) AS INTEGER) - 2, 3),
+        CAST(strftime('%d', NEW.purchase_date) AS INTEGER),
+        (CAST(strftime('%w', NEW.purchase_date) AS INTEGER) + 6) % 7,
+        substr('MonTueWedThuFriSatSun',
+               3 * ((CAST(strftime('%w', NEW.purchase_date) AS INTEGER) + 6) % 7) + 1, 3),
+        CAST(strftime('%W', NEW.purchase_date) AS INTEGER),
+        (CAST(strftime('%w', NEW.purchase_date) AS INTEGER) + 6) % 7 >= 5
+    );
+END;
+
+-- Calendar rows are facts about dates; they never change.
+CREATE TRIGGER calendar_dates_immutable
+BEFORE UPDATE ON calendar_dates
+BEGIN
+    SELECT RAISE(ABORT, 'calendar_is_read_only');
+END;
+
+-- The fallback category cannot be removed or renamed.
+CREATE TRIGGER categories_fallback_protected_delete
+BEFORE DELETE ON categories
+WHEN OLD.category_id = 1
+BEGIN
+    SELECT RAISE(ABORT, 'fallback_category_protected');
+END;
+
+CREATE TRIGGER categories_fallback_protected_update
+BEFORE UPDATE OF category_id, category_name ON categories
+WHEN OLD.category_id = 1
+BEGIN
+    SELECT RAISE(ABORT, 'fallback_category_protected');
+END;
+
+-- An alias must not be the name of a real item, and vice versa; otherwise a
+-- typed name could mean two different items.
+CREATE TRIGGER item_aliases_not_an_item_insert
+BEFORE INSERT ON item_aliases
+WHEN EXISTS (SELECT 1 FROM items WHERE item_key = NEW.alias_key)
+BEGIN
+    SELECT RAISE(ABORT, 'alias_matches_item');
+END;
+
+CREATE TRIGGER item_aliases_not_an_item_update
+BEFORE UPDATE OF alias_key ON item_aliases
+WHEN EXISTS (SELECT 1 FROM items WHERE item_key = NEW.alias_key)
+BEGIN
+    SELECT RAISE(ABORT, 'alias_matches_item');
+END;
+
+CREATE TRIGGER items_not_an_alias_insert
+BEFORE INSERT ON items
+WHEN EXISTS (SELECT 1 FROM item_aliases WHERE alias_key = NEW.item_key)
+BEGIN
+    SELECT RAISE(ABORT, 'item_matches_alias');
+END;
+
+CREATE TRIGGER items_not_an_alias_update
+BEFORE UPDATE OF item_key ON items
+WHEN EXISTS (SELECT 1 FROM item_aliases WHERE alias_key = NEW.item_key)
+BEGIN
+    SELECT RAISE(ABORT, 'item_matches_alias');
+END;
 
 -- 6.1 Integrity rules that a CHECK constraint cannot express -----------------
 
@@ -303,6 +512,29 @@ BEGIN
     SELECT RAISE(ABORT, 'basket_line_parent_missing');
 END;
 
+-- Where a basket or line came from is fixed once written.
+CREATE TRIGGER transactions_provenance_immutable
+BEFORE UPDATE OF entry_source, import_run_id ON transactions
+WHEN NEW.entry_source IS NOT OLD.entry_source OR NEW.import_run_id IS NOT OLD.import_run_id
+BEGIN
+    SELECT RAISE(ABORT, 'provenance_immutable');
+END;
+
+CREATE TRIGGER basket_items_provenance_immutable
+BEFORE UPDATE OF entry_source, import_run_id ON basket_items
+WHEN NEW.entry_source IS NOT OLD.entry_source OR NEW.import_run_id IS NOT OLD.import_run_id
+BEGIN
+    SELECT RAISE(ABORT, 'provenance_immutable');
+END;
+
+-- Import history is permanent: baskets point at it, and the cleaning report
+-- for a past import must stay reproducible.
+CREATE TRIGGER import_runs_no_delete
+BEFORE DELETE ON import_runs
+BEGIN
+    SELECT RAISE(ABORT, 'import_run_is_permanent');
+END;
+
 -- Import runs move only from 'running' to a final state, once.
 CREATE TRIGGER import_runs_status_transition
 BEFORE UPDATE OF status ON import_runs
@@ -355,7 +587,7 @@ BEGIN
 END;
 
 CREATE TRIGGER items_version_check
-BEFORE UPDATE OF item_name, item_key, row_version ON items
+BEFORE UPDATE OF item_name, item_key, category_id, row_version ON items
 WHEN NEW.row_version IS NOT OLD.row_version + 1
 BEGIN
     SELECT RAISE(ABORT, 'row_version_must_increment');
@@ -385,7 +617,7 @@ BEGIN
 END;
 
 CREATE TRIGGER items_touch_updated_at
-AFTER UPDATE OF item_name, item_key, row_version ON items
+AFTER UPDATE OF item_name, item_key, category_id, row_version ON items
 BEGIN
     UPDATE items SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     WHERE item_id = NEW.item_id;
@@ -463,13 +695,63 @@ BEGIN
 END;
 
 CREATE TRIGGER audit_items_update
-AFTER UPDATE OF item_name, item_key ON items
+AFTER UPDATE OF item_name, item_key, category_id ON items
 WHEN (SELECT audit_enabled FROM app_settings) = 1
- AND NEW.item_name IS NOT OLD.item_name
+ AND (NEW.item_name IS NOT OLD.item_name OR NEW.category_id IS NOT OLD.category_id)
 BEGIN
     INSERT INTO audit_log (table_name, action, record_id, details)
     VALUES ('items', 'UPDATE', NEW.item_id,
-            json_object('old_item_name', OLD.item_name, 'new_item_name', NEW.item_name));
+            json_object('old_item_name', OLD.item_name, 'new_item_name', NEW.item_name,
+                        'old_category_id', OLD.category_id,
+                        'new_category_id', NEW.category_id));
+END;
+
+CREATE TRIGGER audit_item_aliases_insert
+AFTER INSERT ON item_aliases
+WHEN (SELECT audit_enabled FROM app_settings) = 1
+BEGIN
+    INSERT INTO audit_log (table_name, action, record_id, details)
+    VALUES ('item_aliases', 'INSERT', NEW.alias_id,
+            json_object('alias_name', NEW.alias_name, 'item_id', NEW.item_id));
+END;
+
+CREATE TRIGGER audit_item_aliases_delete
+AFTER DELETE ON item_aliases
+WHEN (SELECT audit_enabled FROM app_settings) = 1
+BEGIN
+    INSERT INTO audit_log (table_name, action, record_id, details)
+    VALUES ('item_aliases', 'DELETE', OLD.alias_id,
+            json_object('alias_name', OLD.alias_name, 'item_id', OLD.item_id));
+END;
+
+CREATE TRIGGER audit_categories_insert
+AFTER INSERT ON categories
+WHEN (SELECT audit_enabled FROM app_settings) = 1
+BEGIN
+    INSERT INTO audit_log (table_name, action, record_id, details)
+    VALUES ('categories', 'INSERT', NEW.category_id,
+            json_object('category_name', NEW.category_name, 'category_group', NEW.category_group));
+END;
+
+CREATE TRIGGER audit_categories_update
+AFTER UPDATE ON categories
+WHEN (SELECT audit_enabled FROM app_settings) = 1
+BEGIN
+    INSERT INTO audit_log (table_name, action, record_id, details)
+    VALUES ('categories', 'UPDATE', NEW.category_id,
+            json_object('old_category_name', OLD.category_name,
+                        'new_category_name', NEW.category_name,
+                        'old_category_group', OLD.category_group,
+                        'new_category_group', NEW.category_group));
+END;
+
+CREATE TRIGGER audit_categories_delete
+AFTER DELETE ON categories
+WHEN (SELECT audit_enabled FROM app_settings) = 1
+BEGIN
+    INSERT INTO audit_log (table_name, action, record_id, details)
+    VALUES ('categories', 'DELETE', OLD.category_id,
+            json_object('category_name', OLD.category_name));
 END;
 
 CREATE TRIGGER audit_items_delete
@@ -583,15 +865,23 @@ SELECT
     CAST(strftime('%Y', t.purchase_date) AS INTEGER)       AS purchase_year,
     CAST(strftime('%m', t.purchase_date) AS INTEGER)       AS purchase_month,
     strftime('%Y-%m', t.purchase_date)                     AS purchase_year_month,
+    cal.day_of_week,
+    cal.day_name,
+    cal.is_weekend,
     i.item_id,
     i.item_name,
+    c.category_name,
+    c.category_group,
     bi.basket_item_id,
     bi.quantity,
+    bi.entry_source,
     bi.row_version                                         AS line_version
 FROM basket_items bi
 JOIN transactions t ON t.transaction_id = bi.transaction_id
+JOIN calendar_dates cal ON cal.calendar_date = t.purchase_date
 JOIN members m ON m.member_id = t.member_id
-JOIN items i ON i.item_id = bi.item_id;
+JOIN items i ON i.item_id = bi.item_id
+JOIN categories c ON c.category_id = i.category_id;
 
 -- One row per basket, including empty baskets (LEFT JOIN).
 CREATE VIEW v_basket_summary AS
@@ -621,11 +911,13 @@ SELECT
     m.member_key,
     t.purchase_date,
     i.item_name,
+    c.category_name,
     bi.quantity
 FROM basket_items bi
 JOIN transactions t ON t.transaction_id = bi.transaction_id
 JOIN members m ON m.member_id = t.member_id
-JOIN items i ON i.item_id = bi.item_id;
+JOIN items i ON i.item_id = bi.item_id
+JOIN categories c ON c.category_id = i.category_id;
 
 -- Item popularity (FR-21). basket_count counts presence, total_quantity counts
 -- units, so the duplicate-collapse rule does not distort either measure.
@@ -633,15 +925,34 @@ CREATE VIEW v_item_popularity AS
 SELECT
     i.item_id,
     i.item_name,
+    c.category_name,
     COUNT(bi.basket_item_id)                                    AS basket_count,
     COALESCE(SUM(bi.quantity), 0)                               AS total_quantity,
     COUNT(DISTINCT t.member_id)                                 AS member_count,
     ROUND(100.0 * COUNT(bi.basket_item_id)
           / NULLIF((SELECT COUNT(*) FROM transactions), 0), 3)  AS basket_share_pct
 FROM items i
+JOIN categories c ON c.category_id = i.category_id
 LEFT JOIN basket_items bi ON bi.item_id = i.item_id
 LEFT JOIN transactions t ON t.transaction_id = bi.transaction_id
 GROUP BY i.item_id;
+
+-- Category popularity: how many baskets contain at least one item of each
+-- category, and how many units were bought.
+CREATE VIEW v_category_popularity AS
+SELECT
+    c.category_id,
+    c.category_name,
+    c.category_group,
+    COUNT(DISTINCT i.item_id)                                   AS item_count,
+    COUNT(DISTINCT bi.transaction_id)                           AS basket_count,
+    COALESCE(SUM(bi.quantity), 0)                               AS total_quantity,
+    ROUND(100.0 * COUNT(DISTINCT bi.transaction_id)
+          / NULLIF((SELECT COUNT(*) FROM transactions), 0), 3)  AS basket_share_pct
+FROM categories c
+LEFT JOIN items i ON i.category_id = c.category_id
+LEFT JOIN basket_items bi ON bi.item_id = i.item_id
+GROUP BY c.category_id;
 
 -- Member activity by pseudonym (FR-22).
 CREATE VIEW v_member_activity AS
@@ -680,6 +991,22 @@ SELECT
 FROM transactions t
 LEFT JOIN basket_items bi ON bi.transaction_id = t.transaction_id
 GROUP BY strftime('%Y-%m', t.purchase_date);
+
+-- Activity by day of the week, from the calendar dimension.
+CREATE VIEW v_weekday_activity AS
+SELECT
+    cal.day_of_week,
+    cal.day_name,
+    cal.is_weekend,
+    COUNT(DISTINCT cal.calendar_date)          AS days_with_baskets,
+    COUNT(DISTINCT t.transaction_id)           AS basket_count,
+    ROUND(1.0 * COUNT(DISTINCT t.transaction_id)
+          / COUNT(DISTINCT cal.calendar_date), 2) AS baskets_per_day,
+    COUNT(bi.basket_item_id)                   AS line_count
+FROM calendar_dates cal
+JOIN transactions t ON t.purchase_date = cal.calendar_date
+LEFT JOIN basket_items bi ON bi.transaction_id = t.transaction_id
+GROUP BY cal.day_of_week;
 
 -- Basket size distribution (FR-24).
 CREATE VIEW v_basket_size_distribution AS
@@ -804,7 +1131,8 @@ SELECT
     (SELECT COUNT(*) FROM transactions t
        WHERE t.basket_code <> (SELECT m.member_number FROM members m
                                WHERE m.member_id = t.member_id) || '_' || t.purchase_date)
-                                                      AS inconsistent_basket_codes;
+                                                      AS inconsistent_basket_codes,
+    (SELECT COUNT(*) FROM items WHERE category_id = 1) AS uncategorised_items;
 
 -- Rejections per import run and reason, for the cleaning report (FR-09).
 CREATE VIEW v_rejection_summary AS

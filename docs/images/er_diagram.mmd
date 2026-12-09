@@ -1,0 +1,121 @@
+erDiagram
+    CATEGORIES ||--o{ ITEMS : "categorises"
+    ITEMS ||--o{ ITEM_ALIASES : "is also called"
+    ITEMS ||--o{ BASKET_ITEMS : "appears in"
+    MEMBERS ||--o{ TRANSACTIONS : "makes"
+    CALENDAR_DATES ||--o{ TRANSACTIONS : "dates"
+    TRANSACTIONS ||--o{ BASKET_ITEMS : "contains"
+    IMPORT_RUNS |o--o{ TRANSACTIONS : "created"
+    IMPORT_RUNS |o--o{ BASKET_ITEMS : "created"
+    IMPORT_RUNS ||--o{ REJECTED_ROWS : "rejected"
+    REJECTION_REASONS ||--o{ REJECTED_ROWS : "explains"
+
+    MEMBERS {
+        INTEGER member_id PK
+        INTEGER member_number UK "NOT NULL, > 0, immutable"
+        TEXT member_key UK "NOT NULL, HMAC pseudonym"
+        TEXT created_at "NOT NULL, UTC"
+        TEXT updated_at "NOT NULL, set by trigger"
+        INTEGER row_version "NOT NULL, >= 1"
+    }
+    CATEGORIES {
+        INTEGER category_id PK
+        TEXT category_name UK "NOT NULL, 1-60 chars"
+        TEXT category_group "NOT NULL, 7 allowed values"
+    }
+    ITEMS {
+        INTEGER item_id PK
+        TEXT item_name "NOT NULL, 1-100 chars, trimmed"
+        TEXT item_key UK "NOT NULL, lower(item_name)"
+        INTEGER category_id FK "NOT NULL, default 1"
+        TEXT created_at "NOT NULL"
+        TEXT updated_at "NOT NULL"
+        INTEGER row_version "NOT NULL, >= 1"
+    }
+    ITEM_ALIASES {
+        INTEGER alias_id PK
+        INTEGER item_id FK "NOT NULL"
+        TEXT alias_name "NOT NULL, 1-100 chars"
+        TEXT alias_key UK "NOT NULL, lower(alias_name)"
+        TEXT created_at "NOT NULL"
+    }
+    CALENDAR_DATES {
+        TEXT calendar_date PK "YYYY-MM-DD"
+        INTEGER year "NOT NULL"
+        INTEGER quarter "NOT NULL, 1-4"
+        INTEGER month "NOT NULL, 1-12"
+        TEXT month_name "NOT NULL, Jan-Dec"
+        INTEGER day_of_month "NOT NULL"
+        INTEGER day_of_week "NOT NULL, 0 = Mon"
+        TEXT day_name "NOT NULL, Mon-Sun"
+        INTEGER week_of_year "NOT NULL"
+        INTEGER is_weekend "NOT NULL, 0 or 1"
+    }
+    TRANSACTIONS {
+        INTEGER transaction_id PK
+        TEXT basket_code UK "NOT NULL, member_date"
+        INTEGER member_id FK "NOT NULL, UK with date"
+        TEXT purchase_date FK "NOT NULL, UK with member"
+        TEXT entry_source "NOT NULL, import or manual"
+        INTEGER import_run_id FK "NULL when manual"
+        TEXT created_at "NOT NULL"
+        TEXT updated_at "NOT NULL"
+        INTEGER row_version "NOT NULL, >= 1"
+    }
+    BASKET_ITEMS {
+        INTEGER basket_item_id PK
+        INTEGER transaction_id FK "NOT NULL, UK with item"
+        INTEGER item_id FK "NOT NULL, UK with basket"
+        INTEGER quantity "NOT NULL, 1-999"
+        TEXT entry_source "NOT NULL, import or manual"
+        INTEGER import_run_id FK "NULL when manual"
+        TEXT created_at "NOT NULL"
+        TEXT updated_at "NOT NULL"
+        INTEGER row_version "NOT NULL, >= 1"
+    }
+    IMPORT_RUNS {
+        INTEGER run_id PK
+        TEXT source_name "NOT NULL, file name only"
+        TEXT source_sha256 "NOT NULL, 64 hex"
+        TEXT status "NOT NULL, running/succeeded/failed"
+        INTEGER rows_read "NOT NULL, >= 0"
+        INTEGER rows_rejected "NOT NULL, >= 0"
+        INTEGER duplicates_collapsed "NOT NULL, >= 0"
+        INTEGER names_standardised "NOT NULL, >= 0"
+        INTEGER members_loaded "NOT NULL, >= 0"
+        INTEGER items_loaded "NOT NULL, >= 0"
+        INTEGER baskets_loaded "NOT NULL, >= 0"
+        INTEGER lines_loaded "NOT NULL, >= 0"
+        TEXT error_message "required if failed"
+        TEXT started_at "NOT NULL"
+        TEXT finished_at "NULL while running"
+    }
+    REJECTED_ROWS {
+        INTEGER rejected_row_id PK
+        INTEGER run_id FK "NOT NULL"
+        INTEGER source_row_number "NOT NULL, >= 2"
+        TEXT reason_code FK "NOT NULL"
+        TEXT raw_member "max 100 chars"
+        TEXT raw_date "max 100 chars"
+        TEXT raw_item "max 100 chars"
+    }
+    REJECTION_REASONS {
+        TEXT reason_code PK "snake_case"
+        TEXT description "NOT NULL"
+    }
+    AUDIT_LOG {
+        INTEGER audit_id PK
+        TEXT table_name "NOT NULL, audited table"
+        TEXT action "NOT NULL, INSERT/UPDATE/DELETE"
+        INTEGER record_id "NOT NULL, row id in table_name"
+        TEXT details "NOT NULL, JSON, no member numbers"
+        TEXT changed_at "NOT NULL"
+    }
+    APP_SETTINGS {
+        INTEGER setting_id PK "always 1"
+        INTEGER min_group_size "NOT NULL, 1-1000"
+        INTEGER audit_enabled "NOT NULL, 0 or 1"
+        TEXT pseudonym_key_fingerprint "16 hex, key not stored"
+        TEXT min_purchase_date "NOT NULL"
+        TEXT updated_at "NOT NULL"
+    }

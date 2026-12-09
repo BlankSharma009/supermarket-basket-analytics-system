@@ -29,12 +29,14 @@ class LineFilter:
     max_basket_size: int | None = None
     min_item_baskets: int | None = None
     max_item_baskets: int | None = None
+    category: str | None = None
+    day_of_week: int | None = None  # 0 = Monday ... 6 = Sunday
 
     def validate(self) -> None:
         errors: list[str] = []
         for f in fields(self):
             value = getattr(self, f.name)
-            if f.name in {"item_text"} or value is None:
+            if f.name in {"item_text", "category"} or value is None:
                 continue
             if f.name in {"on_date", "date_from", "date_to"}:
                 if not isinstance(value, date):
@@ -52,6 +54,12 @@ class LineFilter:
                 errors.append("Item text must be at most 100 characters")
         if self.date_from and self.date_to and self.date_from > self.date_to:
             errors.append("Start date must be on or before end date")
+        if self.category is not None and (
+            not isinstance(self.category, str) or len(self.category) > 60
+        ):
+            errors.append("Category must be text of at most 60 characters")
+        if self.day_of_week is not None and not 0 <= self.day_of_week <= 6:
+            errors.append("Day of week must be 0 (Monday) to 6 (Sunday)")
         if self.month is not None and not 1 <= self.month <= 12:
             errors.append("Month must be between 1 and 12")
         if self.year is not None and not 1900 <= self.year <= 9999:
@@ -74,7 +82,7 @@ class LineFilter:
             1
             for f in fields(self)
             if getattr(self, f.name) is not None
-            and not (f.name == "item_text" and not str(getattr(self, f.name)).strip())
+            and not (f.name in {"item_text", "category"} and not str(getattr(self, f.name)).strip())
         )
 
 

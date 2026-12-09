@@ -251,3 +251,62 @@ def test_basket_item_sets_and_data_version(repo):
     line = repo.get_basket(b.transaction_id).lines[0]
     repo.update_line_quantity(line.basket_item_id, 2, line.row_version)
     assert v0 != v1 != repo.data_version()
+
+
+# -- categories and aliases ------------------------------------------------------
+
+
+def test_new_items_get_their_mapped_category(repo):
+    assert repo.get_or_create_item("Whole Milk").category_name == "Dairy and eggs"
+    assert repo.get_or_create_item("dragon fruit").category_name == "Uncategorised"
+    assert len(repo.list_categories()) == 18
+    assert [i.item_name for i in repo.list_items("dairy and eggs")] == ["Whole Milk"]
+    assert repo.list_items("Pet care") == []
+
+
+def test_set_item_category_with_locking(repo):
+    item = repo.get_or_create_item("dragon fruit")
+    moved = repo.set_item_category(item.item_id, "Fruit and vegetables", item.row_version)
+    assert moved.category_name == "Fruit and vegetables" and moved.row_version == 2
+    with pytest.raises(ConcurrencyError):
+        repo.set_item_category(item.item_id, "Fish", item.row_version)
+    with pytest.raises(NotFoundError, match="category"):
+        repo.set_item_category(item.item_id, "Toys", moved.row_version)
+    with pytest.raises(ValidationError):
+        repo.set_item_category(item.item_id, "  ", moved.row_version)
+
+
+def test_aliases_resolve_to_the_existing_item(repo, db):
+    yogurt = repo.get_or_create_item("yogurt")
+    repo.add_alias("Yoghurt", "yogurt")
+    assert repo.get_item("YOGHURT").item_id == yogurt.item_id
+    assert repo.get_or_create_item("yoghurt").item_id == yogurt.item_id
+    basket = repo.create_basket(1808, DAY)
+    line = repo.add_line(basket.transaction_id, "yoghurt")
+    assert line.item_name == "yogurt"
+    with pytest.raises(DuplicateRecordError):
+        repo.add_line(basket.transaction_id, "yogurt")  # same item under its real name
+    assert db.connection.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 1
+    assert repo.list_aliases("yogurt") == ["Yoghurt"]
+
+
+def test_alias_edge_cases(repo):
+    repo.get_or_create_item("yogurt")
+    repo.get_or_create_item("whole milk")
+    with pytest.raises(DuplicateRecordError, match="already the name of an item"):
+        repo.add_alias("Whole Milk", "yogurt")
+    with pytest.raises(NotFoundError):
+        repo.add_alias("moo juice", "unicorn milk")
+    repo.add_alias("yoghurt", "yogurt")
+    with pytest.raises(DuplicateRecordError):
+        repo.add_alias("YOGHURT", "whole milk")
+    with pytest.raises(DuplicateRecordError, match="alias of another item"):
+        item = repo.get_item("whole milk")
+        repo.rename_item(item.item_id, "yoghurt", item.row_version)
+    repo.remove_alias("yoghurt")
+    with pytest.raises(NotFoundError):
+        repo.remove_alias("yoghurt")
+
+
+def test_manual_baskets_are_marked_manual(repo):
+    assert repo.create_basket(1808, DAY).entry_source == "manual"

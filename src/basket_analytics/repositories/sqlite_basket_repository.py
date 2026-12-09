@@ -13,9 +13,10 @@ from collections.abc import Iterator
 from datetime import date
 
 from basket_analytics.database import DatabaseManager
-from basket_analytics.exceptions import ConcurrencyError, NotFoundError
+from basket_analytics.exceptions import ConcurrencyError, NotFoundError, ValidationError
+from basket_analytics.ingestion.item_categories import category_for
 from basket_analytics.logging_setup import get_logger
-from basket_analytics.models import Basket, BasketLine, Item, Member
+from basket_analytics.models import Basket, BasketLine, Category, Item, Member
 from basket_analytics.privacy import Pseudonymiser
 from basket_analytics.repositories._common import (
     check_date,
@@ -30,9 +31,24 @@ from basket_analytics.repositories._common import (
 _log = get_logger("repositories.basket")
 
 _BASKET_SELECT = """
-SELECT t.transaction_id, t.basket_code, m.member_number, t.purchase_date, t.row_version
+SELECT t.transaction_id, t.basket_code, m.member_number, t.purchase_date, t.row_version,
+       t.entry_source
 FROM transactions t
 JOIN members m ON m.member_id = t.member_id
+"""
+
+_ITEM_SELECT = """
+SELECT i.item_id, i.item_name, i.row_version, c.category_name
+FROM items i
+JOIN categories c ON c.category_id = i.category_id
+"""
+
+_ITEM_BY_NAME_OR_ALIAS = """
+SELECT i.item_id, i.item_name, i.row_version, c.category_name
+FROM items i
+JOIN categories c ON c.category_id = i.category_id
+WHERE i.item_key = ?
+   OR i.item_id = (SELECT item_id FROM item_aliases WHERE alias_key = ?)
 """
 
 _LINE_SELECT = """
@@ -74,6 +90,7 @@ class SqliteBasketRepository:
             purchase_date=date.fromisoformat(row["purchase_date"]),
             row_version=row["row_version"],
             lines=tuple(self._to_line(line) for line in lines),
+            entry_source=row["entry_source"],
         )
 
     # -- members --------------------------------------------------------------
@@ -127,10 +144,9 @@ class SqliteBasketRepository:
     # -- items ----------------------------------------------------------------
 
     def get_item(self, item_name: str) -> Item:
+        """Find an item by name, ignoring case and spacing, or by one of its aliases."""
         _, key = check_item_name(item_name)
-        row = self.db.connection.execute(
-            "SELECT item_id, item_name, row_version FROM items WHERE item_key = ?", (key,)
-        ).fetchone()
+        row = self.db.connection.execute(_ITEM_BY_NAME_OR_ALIAS, (key, key)).fetchone()
         if row is None:
             raise NotFoundError("No item with that name.")
         return Item(**dict(row))
@@ -143,18 +159,87 @@ class SqliteBasketRepository:
 
     @staticmethod
     def _ensure_item(conn: sqlite3.Connection, name: str, key: str) -> int:
-        row = conn.execute("SELECT item_id FROM items WHERE item_key = ?", (key,)).fetchone()
+        """Return the item for a name or alias, creating it in its mapped category if new."""
+        row = conn.execute(
+            "SELECT item_id FROM items WHERE item_key = ? "
+            "UNION ALL SELECT item_id FROM item_aliases WHERE alias_key = ?",
+            (key, key),
+        ).fetchone()
         if row:
             return row[0]
-        cursor = conn.execute("INSERT INTO items (item_name, item_key) VALUES (?, ?)", (name, key))
+        cursor = conn.execute(
+            "INSERT INTO items (item_name, item_key, category_id) "
+            "VALUES (?, ?, (SELECT category_id FROM categories WHERE category_name = ?))",
+            (name, key, category_for(key)),
+        )
         _log.info("item created: %s", name)
         return int(cursor.lastrowid)
 
-    def list_items(self) -> list[Item]:
-        rows = self.db.connection.execute(
-            "SELECT item_id, item_name, row_version FROM items ORDER BY item_name COLLATE NOCASE"
-        )
+    def list_items(self, category_name: str | None = None) -> list[Item]:
+        if category_name is None:
+            rows = self.db.connection.execute(_ITEM_SELECT + " ORDER BY i.item_name COLLATE NOCASE")
+        else:
+            rows = self.db.connection.execute(
+                _ITEM_SELECT
+                + " WHERE c.category_name = ? COLLATE NOCASE ORDER BY i.item_name COLLATE NOCASE",
+                (category_name,),
+            )
         return [Item(**dict(row)) for row in rows]
+
+    # -- categories and aliases ----------------------------------------------
+
+    def list_categories(self) -> list[Category]:
+        rows = self.db.connection.execute(
+            "SELECT category_id, category_name, category_group FROM categories ORDER BY category_id"
+        )
+        return [Category(**dict(row)) for row in rows]
+
+    def set_item_category(self, item_id: int, category_name: str, expected_version: int) -> Item:
+        """Move an item to another category (optimistic locking as for other edits)."""
+        check_id(item_id, "Item id")
+        if not isinstance(category_name, str) or not category_name.strip():
+            raise ValidationError("Choose a category.")
+        with self.db.transaction() as conn:
+            category = conn.execute(
+                "SELECT category_id FROM categories WHERE category_name = ? COLLATE NOCASE",
+                (category_name.strip(),),
+            ).fetchone()
+            if category is None:
+                raise NotFoundError("No category with that name.")
+            cursor = conn.execute(
+                "UPDATE items SET category_id = ?, row_version = row_version + 1 "
+                "WHERE item_id = ? AND row_version = ?",
+                (category[0], item_id, expected_version),
+            )
+            self._require_one(conn, cursor, "items", "item_id", item_id)
+        row = self.db.connection.execute(_ITEM_SELECT + " WHERE i.item_id = ?", (item_id,))
+        return Item(**dict(row.fetchone()))
+
+    def add_alias(self, alias_name: str, item_name: str) -> None:
+        """Make ``alias_name`` another name for an existing item (e.g. 'yoghurt' -> 'yogurt')."""
+        alias, alias_key = check_item_name(alias_name)
+        item = self.get_item(item_name)
+        with self.db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO item_aliases (item_id, alias_name, alias_key) VALUES (?, ?, ?)",
+                (item.item_id, alias, alias_key),
+            )
+
+    def list_aliases(self, item_name: str) -> list[str]:
+        item = self.get_item(item_name)
+        rows = self.db.connection.execute(
+            "SELECT alias_name FROM item_aliases WHERE item_id = ? ORDER BY alias_key",
+            (item.item_id,),
+        )
+        return [row[0] for row in rows]
+
+    def remove_alias(self, alias_name: str) -> None:
+        _, alias_key = check_item_name(alias_name)
+        with self.db.transaction() as conn:
+            if not conn.execute(
+                "DELETE FROM item_aliases WHERE alias_key = ?", (alias_key,)
+            ).rowcount:
+                raise NotFoundError("No alias with that name.")
 
     def rename_item(self, item_id: int, new_name: str, expected_version: int) -> Item:
         check_id(item_id, "Item id")
@@ -166,7 +251,8 @@ class SqliteBasketRepository:
                 (name, key, item_id, expected_version),
             )
             self._require_one(conn, cursor, "items", "item_id", item_id)
-        return self.get_item(name)
+        row = self.db.connection.execute(_ITEM_SELECT + " WHERE i.item_id = ?", (item_id,))
+        return Item(**dict(row.fetchone()))
 
     # -- baskets --------------------------------------------------------------
 

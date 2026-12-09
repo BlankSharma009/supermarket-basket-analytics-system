@@ -32,7 +32,10 @@ def test_every_catalogue_query_runs_on_an_empty_database(queries, name):
 def test_catalogue_results(queries, loaded):
     top = queries.run("top_items", {"limit": 2})
     # tie on 2 baskets each, broken alphabetically
-    assert [r[:2] for r in top.rows] == [("cream cheese", 2), ("whole milk", 2)]
+    assert [(r[0], r[1], r[2]) for r in top.rows] == [
+        ("cream cheese", "Cheese", 2),
+        ("whole milk", "Dairy and eggs", 2),
+    ]
     assert len(top.rows) == 2 and "LIMIT :limit" in top.sql
     also = queries.run("also_bought", {"item_name": "  WHOLE  Milk "})
     assert {r[0] for r in also.rows} == {"tropical fruit", "cream cheese"}
@@ -145,3 +148,26 @@ def test_read_only_sql(queries, loaded):
     assert result.rows[0] == ("cream cheese",)
     with pytest.raises(QueryRejectedError):
         queries.run_read_only("DELETE FROM items")
+
+
+def test_category_and_weekday_queries(queries, loaded):
+    categories = queries.run("category_popularity").as_dicts()
+    by_name = {r["category_name"]: r for r in categories}
+    assert by_name["Dairy and eggs"]["basket_count"] == 3  # whole milk x2 baskets, yogurt x1
+    assert by_name["Uncategorised"]["item_count"] == 0 and len(categories) == 18
+    days = queries.run("weekday_activity").as_dicts()
+    assert sum(d["basket_count"] for d in days) == 5
+    assert {d["day_name"] for d in days} <= {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
+
+
+def test_filter_by_category_and_weekday(queries, loaded):
+    assert queries.count_lines(LineFilter(category="cheese")) == 2
+    assert queries.count_lines(LineFilter(category="Pet care")) == 0
+    monday = queries.filter_lines(LineFilter(day_of_week=0))  # 2015-01-05 and 2015-01-19
+    assert {r[2] for r in monday.rows} == {"2015-01-05", "2015-01-19"}
+    columns = monday.columns
+    assert {r[columns.index("day_name")] for r in monday.rows} == {"Mon"}
+    by_category = queries.filter_lines(LineFilter(), sort_by="category")
+    assert by_category.rows[0][by_category.columns.index("category_name")] == "Cheese"
+    with pytest.raises(ValidationError):
+        LineFilter(day_of_week=7).validate()

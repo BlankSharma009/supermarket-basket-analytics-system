@@ -15,10 +15,18 @@ class Member:
 
 
 @dataclass(frozen=True)
+class Category:
+    category_id: int
+    category_name: str
+    category_group: str
+
+
+@dataclass(frozen=True)
 class Item:
     item_id: int
     item_name: str
     row_version: int = 1
+    category_name: str = "Uncategorised"
 
 
 @dataclass(frozen=True)
@@ -40,6 +48,7 @@ class Basket:
     purchase_date: date
     row_version: int = 1
     lines: tuple[BasketLine, ...] = field(default_factory=tuple)
+    entry_source: str = "manual"  # "import" or "manual"
 
     @property
     def distinct_items(self) -> int:

@@ -45,3 +45,8 @@ def test_full_import_matches_known_figures_and_is_fast(tmp_path):
         assert queries.run("summary_counts").as_dicts()[0]["unit_count"] == 38_765
         names = {r[0] for r in db.connection.execute("SELECT item_name FROM items")}
         assert "cream cheese" in names and "cream cheese " not in names
+        assert integrity["uncategorised_items"] == 1  # 'organic products', by design
+        calendar = db.connection.execute("SELECT COUNT(*) FROM calendar_dates").fetchone()[0]
+        assert calendar == 728
+        weekdays = queries.run("weekday_activity").rows
+        assert len(weekdays) == 7

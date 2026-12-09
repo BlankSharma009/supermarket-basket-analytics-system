@@ -40,6 +40,24 @@ _TRIGGER_CODES: dict[str, tuple[type[BasketAnalyticsError], str]] = {
         "The pseudonym key cannot change while member data exists.",
     ),
     "audit_log_is_append_only": (DataIntegrityError, "The audit log cannot be changed."),
+    "calendar_is_read_only": (DataIntegrityError, "Calendar dates cannot be edited."),
+    "fallback_category_protected": (
+        DataIntegrityError,
+        "The 'Uncategorised' category cannot be renamed or deleted.",
+    ),
+    "alias_matches_item": (
+        DuplicateRecordError,
+        "That alias is already the name of an item.",
+    ),
+    "item_matches_alias": (
+        DuplicateRecordError,
+        "That name is already an alias of another item.",
+    ),
+    "provenance_immutable": (
+        DataIntegrityError,
+        "Where a basket or line came from cannot be changed.",
+    ),
+    "import_run_is_permanent": (DataIntegrityError, "Import history cannot be deleted."),
     "row_version_must_increment": (
         ConcurrencyError,
         "The record was updated without its version; reload it and try again.",
@@ -54,6 +72,8 @@ _UNIQUE_MESSAGES = {
     "transactions.basket_code": "This member already has a basket on that date.",
     "basket_items.transaction_id, basket_items.item_id": "That item is already in this basket.",
     "items.item_key": "An item with that name already exists.",
+    "item_aliases.alias_key": "That alias is already in use.",
+    "categories.category_name": "A category with that name already exists.",
     "members.member_number": "That member already exists.",
 }
 
