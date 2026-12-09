@@ -9,23 +9,54 @@ matplotlib, Streamlit and pytest.
 > yet. See [docs/01_requirements.md](docs/01_requirements.md) for what the
 > system will do.
 
-## What it does
+## Key features
 
-- **Load and clean** `Supermarket_dataset_PAI.csv`: validate columns, parse
-  `dd-mm-yyyy` dates, standardise item names, collapse exact duplicate rows into
-  a `quantity`, and build a basket ID from member number and date.
-- **Store** the cleaned data in SQLite (`members`, `items`, `transactions`,
-  `basket_items`) with keys, constraints and indexes.
-- **CRUD and search**: add, view, update and delete baskets and basket items;
-  filter by member, item, date, date range, month, year, basket size and item
-  frequency.
-- **Analytics**: summary counts, most and least popular items, most active
-  members, daily and monthly activity, basket sizes, common item pairs
-  (support, confidence, lift) and "customers who bought this also bought…".
-- **Data structures and algorithms**: an item co-occurrence graph (weighted
-  adjacency list) with heap-based top-k recommendation and BFS traversal.
-- **Dashboard**: a Streamlit app with charts, SQL query results and CSV/Excel
-  exports. User activity is logged to a file.
+### 1. Data ingestion and preparation
+
+- Loads `Supermarket_dataset_PAI.csv` and validates the required columns.
+- Parses `dd-mm-yyyy` dates into ISO format and rejects invalid records.
+- Standardises item names by trimming whitespace and matching case-insensitively.
+- Collapses exact duplicate rows into a single basket line with a `quantity`.
+- Builds a basket identifier from the member number and purchase date.
+
+### 2. Relational data storage
+
+- Persists cleaned data in SQLite across four normalised tables: `members`,
+  `items`, `transactions` and `basket_items`.
+- Enforces integrity with primary keys, foreign keys and constraints.
+- Indexes member, date and item columns for fast lookups.
+
+### 3. Record management and search
+
+- Full CRUD support for baskets and basket items.
+- Filtering by member, item, date, date range, month, year, basket size and
+  item frequency, with multiple criteria combinable in a single query.
+
+### 4. Basket analytics
+
+| Area | Insight |
+|---|---|
+| Overview | Total records, unique members, unique items and baskets |
+| Item popularity | Most and least frequently purchased items |
+| Member activity | Most active members and purchases per member |
+| Trends | Daily and monthly basket activity |
+| Basket composition | Basket size distribution |
+| Item associations | Frequent item pairs with support, confidence and lift |
+| Recommendations | "Customers who bought this also bought…" |
+
+### 5. Data structures and algorithms
+
+- **Item co-occurrence graph:** a weighted adjacency list in which items are
+  nodes and edge weights count shared baskets.
+- **Top-k recommendation:** heap-based ranking of related items in
+  O(n log k) time.
+- **Graph traversal:** breadth-first search to explore item neighbourhoods.
+
+### 6. Dashboard, reporting and logging
+
+- Interactive Streamlit dashboard with charts and SQL query results.
+- Export of filtered data and reports to CSV and Excel.
+- Timestamped activity and error logging to file.
 
 ## Dataset
 
