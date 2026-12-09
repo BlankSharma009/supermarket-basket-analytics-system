@@ -5,9 +5,10 @@ visualises supermarket basket data, built for the WM9QF-15 Programming for
 Artificial Intelligence individual assessment. It uses SQLite, pandas,
 matplotlib, Streamlit and pytest.
 
-> **Status:** requirements stage. The code, schema and dashboard are not built
-> yet. See [docs/01_requirements.md](docs/01_requirements.md) for what the
-> system will do.
+> **Status:** design stage. The code, schema and dashboard are not built yet.
+> See [docs/01_requirements.md](docs/01_requirements.md) for what the system
+> will do and [docs/02_architecture.md](docs/02_architecture.md) for how it is
+> structured.
 
 ## Key features
 
@@ -57,6 +58,12 @@ matplotlib, Streamlit and pytest.
 - Interactive Streamlit dashboard with charts and SQL query results.
 - Export of filtered data and reports to CSV and Excel.
 - Timestamped activity and error logging to file.
+
+## Architecture
+
+![Solution architecture](docs/images/solution_architecture.png)
+
+See [docs/02_architecture.md](docs/02_architecture.md) for the full design.
 
 ## Dataset
 
@@ -114,6 +121,9 @@ pytest
 - [docs/01_requirements.md](docs/01_requirements.md): functional and
   non-functional requirements, traceability to the brief, open questions and
   assumptions.
+- [docs/02_architecture.md](docs/02_architecture.md): solution architecture
+  (layered design with ports and adapters at the data boundary), component
+  responsibilities, class and sequence diagrams, and design decisions.
 
 ## Use of AI
 

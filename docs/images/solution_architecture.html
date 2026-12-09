@@ -1,0 +1,122 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Inter","Segoe UI","Helvetica Neue",Arial,sans-serif;background:#fff;color:#1f2937;width:1600px;padding:36px 40px}
+h1{font-size:28px;font-weight:700;letter-spacing:-.3px}
+.sub{color:#6b7280;font-size:15px;margin-top:4px}
+.wrap{display:grid;grid-template-columns:1fr 250px;gap:22px;margin-top:26px}
+.main{display:flex;flex-direction:column;gap:0}
+.actor{display:flex;justify-content:center;align-items:center;gap:12px;margin-bottom:6px}
+.pill{border:2px solid #374151;border-radius:999px;padding:8px 22px;font-weight:600;font-size:15px;background:#f9fafb}
+.layer{border-radius:14px;padding:14px 16px 16px;border:1.5px solid}
+.lt{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.lt b{font-size:15px;text-transform:uppercase;letter-spacing:.8px}
+.lt span{font-size:12.5px;color:#4b5563}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.c{flex:1;min-width:120px;background:#fff;border-radius:9px;padding:9px 10px;border:1.3px solid;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.c h4{font-size:12.5px;font-weight:650;font-family:"JetBrains Mono","Consolas",monospace}
+.c p{font-size:11.5px;color:#4b5563;margin-top:3px;line-height:1.35}
+.c.plain h4{font-family:inherit}
+.arrow{position:relative;height:34px;color:#6b7280;font-size:11.5px}
+.arrow:before{content:"";position:absolute;left:50%;top:0;width:2px;height:26px;background:#9ca3af}
+.arrow:after{content:"";position:absolute;left:calc(50% - 5px);top:25px;border:6px solid transparent;border-top:8px solid #9ca3af;border-bottom:0}
+.arrow i{font-style:normal;position:absolute;left:calc(50% + 12px);top:8px}
+.p{background:#eef4ff;border-color:#93b4f5}.p b{color:#1d4ed8}.p .c{border-color:#bcd0fb}
+.s{background:#ecfdf5;border-color:#86d9b4}.s b{color:#047857}.s .c{border-color:#b5e8d0}
+.d{background:#fff7ed;border-color:#f5c58f}.d b{color:#b45309}.d .c{border-color:#f8d9b4}
+.po{background:#f5f3ff;border-color:#c4b5fd}.po b{color:#6d28d9}.po .c{border-color:#ddd3fe;border-style:dashed}
+.a{background:#f1f5f9;border-color:#b6c2d1}.a b{color:#334155}.a .c{border-color:#cfd8e3}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stores{display:flex;gap:12px;margin-top:0}
+.db{flex:1;text-align:center;padding:12px 8px 10px;border:1.5px solid #64748b;border-radius:50%/14px;background:#fff;font-size:12.5px;font-weight:600}
+.db small{display:block;font-weight:400;color:#6b7280;font-size:11px;margin-top:2px}
+.side{display:flex;flex-direction:column;gap:14px}
+.x{background:#fdf2f8;border:1.5px solid #f0abcf;border-radius:14px;padding:14px}
+.x b.t{color:#be185d;font-size:15px;text-transform:uppercase;letter-spacing:.8px;display:block;margin-bottom:10px}
+.x .c{border-color:#f6cfe3;margin-bottom:9px}
+.note{font-size:11.5px;color:#4b5563;line-height:1.45}
+.legend{border:1.5px solid #e5e7eb;border-radius:14px;padding:14px;font-size:12px;line-height:1.7}
+.legend b{display:block;font-size:13px;margin-bottom:4px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid #0002}
+.foot{margin-top:18px;font-size:12px;color:#6b7280;display:flex;justify-content:space-between}
+</style></head><body>
+<h1>Supermarket Basket Data Management and AI-Ready Analytics System</h1>
+<div class="sub">Solution architecture · layered design with ports and adapters at the data boundary · single local Python 3.11+ process</div>
+<div class="wrap"><div class="main">
+<div class="actor"><div class="pill">👤 Supermarket analyst · web browser (localhost:8501)</div></div>
+<div class="arrow dn"><i>user actions</i></div>
+
+<div class="layer p"><div class="lt"><b>1 · Presentation</b><span>Streamlit dashboard (UserInterface) · no SQL, no business rules</span></div>
+<div class="row">
+<div class="c plain"><h4>Data load &amp; cleaning</h4><p>Reload CSV, cleaning report</p></div>
+<div class="c plain"><h4>Records &amp; CRUD</h4><p>Add, edit, delete baskets</p></div>
+<div class="c plain"><h4>Search &amp; filter</h4><p>Member, item, dates, size</p></div>
+<div class="c plain"><h4>SQL queries</h4><p>Parameterised, read-only</p></div>
+<div class="c plain"><h4>Analytics &amp; charts</h4><p>Popularity, trends, pairs</p></div>
+<div class="c plain"><h4>Recommendations</h4><p>"Also bought…", network</p></div>
+<div class="c plain"><h4>Export</h4><p>CSV, Excel, PNG</p></div>
+</div></div>
+<div class="arrow dn"><i>calls services only</i></div>
+
+<div class="layer s"><div class="lt"><b>2 · Application services</b><span>use cases · validation · transactions · activity logging</span></div>
+<div class="row">
+<div class="c"><h4>ImportService</h4><p>Load → clean → store pipeline</p></div>
+<div class="c"><h4>BasketService</h4><p>CRUD with duplicate checks</p></div>
+<div class="c"><h4>QueryService</h4><p>Filters, predefined SQL</p></div>
+<div class="c"><h4>BasketAnalytics</h4><p>Counts, trends, support, lift</p></div>
+<div class="c"><h4>AlgorithmService</h4><p>Graph cache, top-k, BFS</p></div>
+<div class="c"><h4>VisualisationService</h4><p>matplotlib figures</p></div>
+<div class="c"><h4>ReportExporter</h4><p>CSV and multi-sheet Excel</p></div>
+</div></div>
+<div class="arrow dn"><i>uses domain objects and depends on interfaces</i></div>
+
+<div class="split">
+<div class="layer d"><div class="lt"><b>3 · Domain</b><span>pure Python · no I/O</span></div>
+<div class="row">
+<div class="c"><h4>models</h4><p>Member, Item, Basket, BasketLine, CleaningReport</p></div>
+<div class="c"><h4>DataCleaner</h4><p>Dates, names, duplicates, basket IDs</p></div>
+</div><div class="row" style="margin-top:10px">
+<div class="c"><h4>CoOccurrenceGraph</h4><p>Weighted adjacency list · O(B·m²) build</p></div>
+<div class="c"><h4>TopKRanker</h4><p>heapq · O(n log k)</p></div>
+<div class="c"><h4>BFS</h4><p>Items within h hops · O(V+E)</p></div>
+</div></div>
+<div class="layer po"><div class="lt"><b>4 · Ports</b><span>typing.Protocol interfaces</span></div>
+<div class="row" style="flex-direction:column">
+<div class="c"><h4>«Protocol» BasketSource</h4><p>load() → raw DataFrame</p></div>
+<div class="c"><h4>«Protocol» BasketRepository</h4><p>CRUD, basket_item_sets()</p></div>
+<div class="c"><h4>«Protocol» AnalyticsQueries</h4><p>run(name, params), filter_lines()</p></div>
+</div></div>
+</div>
+<div class="arrow dn"><i>implemented by</i></div>
+
+<div class="layer a"><div class="lt"><b>5 · Adapters &amp; infrastructure</b><span>swappable implementations (e.g. PostgreSQL, chunked loader)</span></div>
+<div class="row">
+<div class="c"><h4>CsvDataLoader</h4><p>Configured path, column checks</p></div>
+<div class="c"><h4>SqliteBasketRepository</h4><p>Parameterised CRUD SQL</p></div>
+<div class="c"><h4>SqliteAnalyticsQueries</h4><p>Aggregations, filters</p></div>
+<div class="c"><h4>DatabaseManager</h4><p>Schema, FK pragma, transactions, read-only conn</p></div>
+</div></div>
+<div class="arrow dn"><i>reads / writes</i></div>
+
+<div class="stores">
+<div class="db">Supermarket_dataset_PAI.csv<small>data/raw · 38,765 rows</small></div>
+<div class="db">basket.db (SQLite)<small>members · items · transactions · basket_items</small></div>
+<div class="db">Exports<small>outputs/ · CSV · XLSX · PNG</small></div>
+<div class="db">app.log<small>logs/ · rotating, timestamped</small></div>
+</div>
+</div>
+
+<div class="side">
+<div class="x"><b class="t">Cross-cutting</b>
+<div class="c"><h4>AppConfig</h4><p>config/settings.toml → typed, frozen dataclass: paths, DB file, top-N, min support</p></div>
+<div class="c"><h4>ActivityLogger</h4><p>Imports, queries, CRUD, exports, algorithm runs, errors</p></div>
+<div class="c"><h4>bootstrap.py</h4><p>Composition root: builds and injects every object once (st.cache_resource)</p></div>
+<div class="c"><h4>exceptions</h4><p>ValidationError, NotFoundError, ImportError → friendly UI messages</p></div>
+</div>
+<div class="x" style="background:#f8fafc;border-color:#cbd5e1"><b class="t" style="color:#334155">Also runs as CLI</b>
+<p class="note"><code>python -m basket_analytics.import_data</code> rebuilds the database through the same ImportService, without the UI.</p></div>
+<div class="legend"><b>Rules</b>
+Dependencies point downward only.<br>Services depend on ports, not SQLite.<br>All SQL lives in adapters, with <code>?</code> parameters.<br>Tests: pure domain, fakes for ports, temp SQLite.
+<div style="margin-top:8px"><span class="sw" style="background:#93b4f5"></span>Presentation<br><span class="sw" style="background:#86d9b4"></span>Services<br><span class="sw" style="background:#f5c58f"></span>Domain<br><span class="sw" style="background:#c4b5fd"></span>Ports<br><span class="sw" style="background:#b6c2d1"></span>Adapters<br><span class="sw" style="background:#f0abcf"></span>Cross-cutting</div></div>
+</div></div>
+<div class="foot"><span>WM9QF-15 Programming for AI · see docs/02_architecture.md</span><span>Python · Streamlit · sqlite3 · pandas · matplotlib · pytest</span></div>
+</body></html>
