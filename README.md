@@ -5,10 +5,10 @@ visualises supermarket basket data, built for the WM9QF-15 Programming for
 Artificial Intelligence individual assessment. It uses SQLite, pandas,
 matplotlib, Streamlit and pytest.
 
-> **Status:** design stage. The code, schema and dashboard are not built yet.
-> See [docs/01_requirements.md](docs/01_requirements.md) for what the system
-> will do and [docs/02_architecture.md](docs/02_architecture.md) for how it is
-> structured.
+> **Status:** the data layer is built and tested: SQLite schema, loading,
+> cleaning, repositories and queries (see
+> [docs/03_database_design.md](docs/03_database_design.md)). The services,
+> algorithms and dashboard are next.
 
 ## Key features
 
@@ -24,8 +24,15 @@ matplotlib, Streamlit and pytest.
 
 - Persists cleaned data in SQLite across four normalised tables: `members`,
   `items`, `transactions` and `basket_items`.
-- Enforces integrity with primary keys, foreign keys and constraints.
+- Enforces integrity with primary keys, foreign keys, `CHECK` constraints and
+  34 triggers (consistency, optimistic locking, timestamps and an append-only
+  audit log).
 - Indexes member, date and item columns for fast lookups.
+- Protects privacy with keyed member pseudonyms, aggregate-only views with
+  small-cell suppression, identifier-free logs and audit records, and a
+  right-to-erasure operation.
+- Uses parameterised SQL only, whitelisted sort columns, and a read-only,
+  time-limited connection for free-form SQL.
 
 ### 3. Record management and search
 
@@ -73,17 +80,27 @@ member-date baskets from 2014 to 2015. It has no prices, so the analysis covers
 basket behaviour rather than sales revenue. Place the file in `data/raw/`
 (the path is set in the configuration file).
 
-## Planned layout
+## Layout
 
 ```text
-config/           configuration (paths, defaults, thresholds)
-data/raw/         input CSV
-data/processed/   cleaned CSV and SQLite database
-docs/             requirements and design documents
-src/              application packages (loading, cleaning, database,
-                  repositories, analytics, algorithms, visualisation,
-                  export, logging, Streamlit UI)
-tests/            pytest suite
+config/settings.toml          paths, limits and privacy settings
+data/raw/                     input CSV (not committed)
+data/processed/               SQLite database and pseudonym key (not committed)
+docs/                         requirements and design documents
+src/basket_analytics/
+    config.py                 AppConfig
+    exceptions.py             typed errors shared by all layers
+    logging_setup.py          rotating, redacting activity log
+    privacy.py                member pseudonyms and log redaction
+    models/                   dataclasses: Member, Item, Basket, BasketLine,
+                              CleaningReport, LineFilter, QueryResult
+    ingestion/                CsvDataLoader, DataCleaner
+    database/                 schema.sql, DatabaseManager, read-only SQL guard
+    repositories/             ports (Protocols) and their SQLite adapters
+tests/
+    unit/                     cleaner, loader, privacy, config, models, layering
+    integration/              schema, database manager, repositories, queries,
+                              and an end-to-end check on the real dataset
 ```
 
 ## Set up (macOS / Linux)
@@ -113,7 +130,10 @@ streamlit run src/app.py
 ## Run the tests
 
 ```text
-pytest
+pytest                 # 272 tests, about 4 seconds
+pytest -m dataset      # only the end-to-end check on the real CSV in data/raw/
+pytest --cov           # with coverage
+ruff check src tests   # lint
 ```
 
 ## Documents
@@ -124,6 +144,9 @@ pytest
 - [docs/02_architecture.md](docs/02_architecture.md): solution architecture
   (layered design with ports and adapters at the data boundary), component
   responsibilities, class and sequence diagrams, and design decisions.
+- [docs/03_database_design.md](docs/03_database_design.md): schema, ER
+  diagram, constraints, triggers, views, privacy, SQL injection protection,
+  concurrency, cleaning rules, edge cases and example queries.
 
 ## Use of AI
 

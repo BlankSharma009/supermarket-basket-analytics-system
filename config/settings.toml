@@ -1,0 +1,35 @@
+# Application settings. Relative paths are resolved against the repository root.
+
+[paths]
+raw_csv = "data/raw/Supermarket_dataset_PAI.csv"
+database = "data/processed/basket.db"
+cleaned_csv = "data/processed/cleaned_baskets.csv"
+# Secret used to pseudonymise member numbers (HMAC-SHA256). Created on first
+# run with owner-only permissions and never committed. The environment variable
+# BASKET_PSEUDONYM_KEY overrides it.
+pseudonym_key = "data/processed/pseudonym.key"
+log_file = "logs/app.log"
+
+[database]
+busy_timeout_ms = 5000
+
+[cleaning]
+date_format = "%d-%m-%Y"
+min_purchase_date = "2000-01-01"
+max_item_name_length = 100
+max_file_megabytes = 200
+
+[privacy]
+# Groups with fewer distinct members than this are suppressed in public views.
+min_group_size = 5
+
+[queries]
+default_limit = 100
+max_limit = 5000
+read_only_max_rows = 1000
+read_only_timeout_ms = 2000
+
+[logging]
+level = "INFO"
+max_bytes = 1_000_000
+backup_count = 3

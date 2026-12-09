@@ -345,9 +345,11 @@ src/basket_analytics/
     exceptions.py                 ValidationError, ImportError, NotFoundError
     models/                       dataclasses (Member, Item, Basket, BasketLine, CleaningReport)
     ingestion/                    CsvDataLoader, DataCleaner
-    database/                     DatabaseManager, schema.sql, queries.sql
+    privacy.py                    Pseudonymiser, log redaction
+    database/                     DatabaseManager, schema.sql, read-only SQL guard
     repositories/                 ports.py (Protocols), sqlite_basket_repository.py,
-                                  sqlite_analytics_queries.py
+                                  sqlite_import_repository.py,
+                                  sqlite_analytics_queries.py, query_catalogue.py
     algorithms/                   co_occurrence_graph.py, top_k.py, traversal.py
     services/                     import_service.py, basket_service.py, query_service.py,
                                   analytics.py, algorithm_service.py,
@@ -427,3 +429,6 @@ building it now:
 | AD-04 | pandas only in ingestion, analytics and export | Fits vectorised cleaning and tabular output; domain models stay plain dataclasses. |
 | AD-05 | In-memory co-occurrence graph rebuilt on data change | Small graph, frequent reads; SQLite remains the single source of truth. |
 | AD-06 | Composition root in `bootstrap.py` | One place to swap implementations and to build test configurations. |
+| AD-07 | Bulk loading moved to its own `ImportRepository` port (`SqliteImportRepository`), separate from `BasketRepository` | Bulk load has different transaction, audit and idempotency rules from single-record CRUD. See [03_database_design.md](03_database_design.md). |
+| AD-08 | Predefined queries kept in `repositories/query_catalogue.py` instead of `database/queries.sql` | Each query's parameter types and limits sit next to its SQL and are validated before binding. |
+| AD-09 | Member numbers pseudonymised with HMAC-SHA256 (`member_key`) in every privacy-safe view, export and audit record | Data protection by design (NFR-13); a plain hash of a 4-digit number could be reversed. |

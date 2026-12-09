@@ -1,0 +1,37 @@
+# Data: the coursework dataset and generated databases are never committed
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+*.key
+
+# Logs and exports
+logs/
+outputs/
+
+# Python cache and virtual environments
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# Test and tool caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+
+# Local environment
+.env
+.env.*
+!.env.example
