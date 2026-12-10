@@ -11,6 +11,17 @@ from basket_analytics.exceptions import ValidationError
 
 
 @dataclass(frozen=True)
+class QueryParameter:
+    """Describes one parameter of a predefined query, so a form can be built for it."""
+
+    name: str
+    kind: str  # "int", "date" or "text"
+    default: Any = None
+    minimum: int | None = None
+    maximum: int | None = None
+
+
+@dataclass(frozen=True)
 class LineFilter:
     """Combinable search criteria for basket lines (FR-18). ``None`` means "any".
 

@@ -6,7 +6,7 @@ requires-python = ">=3.11"
 dependencies = [
     "pandas>=2.2",
     "matplotlib>=3.9",
-    "streamlit>=1.40",
+    "streamlit>=1.68",  # tested version; uses on_release and accept_new_options
     "openpyxl>=3.1",
 ]
 

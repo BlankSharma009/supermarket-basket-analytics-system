@@ -23,7 +23,7 @@ from basket_analytics.database import DatabaseManager
 from basket_analytics.exceptions import QueryRejectedError, ValidationError
 from basket_analytics.ingestion.data_cleaner import normalise_item_name
 from basket_analytics.logging_setup import get_logger
-from basket_analytics.models import LineFilter, QueryResult
+from basket_analytics.models import LineFilter, QueryParameter, QueryResult
 from basket_analytics.repositories._common import check_page
 from basket_analytics.repositories.query_catalogue import CATALOGUE, Param
 
@@ -93,6 +93,16 @@ class SqliteAnalyticsQueries:
 
     def catalogue(self) -> Mapping[str, str]:
         return {name: spec.title for name, spec in CATALOGUE.items()}
+
+    def query_parameters(self, query_name: str) -> list[QueryParameter]:
+        spec = CATALOGUE.get(query_name)
+        if spec is None:
+            raise QueryRejectedError(f"Unknown query: {query_name!r}.")
+        kinds = {int: "int", date: "date", str: "text"}
+        return [
+            QueryParameter(name, kinds[p.kind], p.default, p.minimum, p.maximum)
+            for name, p in spec.params.items()
+        ]
 
     def run(self, query_name: str, params: Mapping[str, Any] | None = None) -> QueryResult:
         spec = CATALOGUE.get(query_name)

@@ -125,3 +125,21 @@ def test_services_depend_on_ports_not_adapters():
         or module in {"basket_analytics.repositories"}  # package re-exports the adapters
     ]
     assert offenders == []
+
+
+def test_dashboard_has_no_sql_or_data_access():
+    """Pages talk to services only: no database, repositories, ingestion or sqlite3 imports."""
+    forbidden = (
+        "sqlite3",
+        "basket_analytics.database",
+        "basket_analytics.repositories",
+        "basket_analytics.ingestion",
+        "basket_analytics.algorithms",
+    )
+    offenders = [
+        f"{path.name}: {module}"
+        for path in (SRC / "frontend").rglob("*.py")
+        for module in _module_imports(path)
+        if module.startswith(forbidden)
+    ]
+    assert offenders == []

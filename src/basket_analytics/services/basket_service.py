@@ -101,6 +101,10 @@ class BasketService:
     def categories(self) -> list[Category]:
         return self.repo.list_categories()
 
+    def data_version(self) -> tuple[int, ...]:
+        """Changes after any import or edit; the dashboard uses it as a cache key."""
+        return self.repo.data_version()
+
     # -- update -------------------------------------------------------------------
 
     def change_quantity(

@@ -354,7 +354,7 @@ src/basket_analytics/
     services/                     import_service.py, basket_service.py, query_service.py,
                                   analytics.py, algorithm_service.py,
                                   visualisation.py, report_exporter.py
-    frontend/                     app.py, pages/
+    frontend/                     app.py, state.py, components.py, pages/
     import_data.py                command-line import entry point
 tests/
     unit/                         cleaner, graph, top-k, BFS, services with fakes
@@ -435,3 +435,4 @@ building it now:
 | AD-10 | Schema extended from 4 to 12 tables: categories, item aliases, a calendar dimension and import lineage, alongside import history and the audit log; users and roles deliberately left out | Supports category, weekday and lineage analysis and synonym handling; no authentication exists, so a users table would be decoration. See [03_database_design.md](03_database_design.md). |
 | AD-11 | Services layer built as designed, with three additions: `AnalyticsQueries.all_lines` (unpaged, pseudonymised) for heap comparisons and exports, a `largest_baskets` catalogue query so every heap ranking has an SQL twin, and `ActivityLogger` in `logging_setup.py` beside the redacting handler | Keeps the heap vs SQL check exact (same tie order) and keeps all logging rules in one module. See [04_services_and_algorithms.md](04_services_and_algorithms.md). |
 | AD-12 | Exports neutralise spreadsheet formulas and restrict file names to `[A-Za-z0-9_-]`; charts use the matplotlib object API on the `Agg` backend | Item names come from an external file (CSV injection risk); file names come from users (path traversal); `pyplot` global state is unsafe across Streamlit sessions. |
+| AD-13 | Dashboard pages are functions registered with `st.navigation`, sharing one `AppServices` per process through `st.cache_resource`; the entry point is `app.py` at the repository root | Pages are plain functions, so `AppTest` can run each page alone; one cached set of services avoids reopening the database on every rerun. See [05_dashboard.md](05_dashboard.md). |

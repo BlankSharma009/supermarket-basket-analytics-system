@@ -17,6 +17,7 @@ from basket_analytics.models import (
     Item,
     LineFilter,
     Member,
+    QueryParameter,
     QueryResult,
 )
 
@@ -99,6 +100,7 @@ class BasketRepository(Protocol):
 @runtime_checkable
 class AnalyticsQueries(Protocol):
     def catalogue(self) -> Mapping[str, str]: ...
+    def query_parameters(self, query_name: str) -> list[QueryParameter]: ...
     def run(self, query_name: str, params: Mapping[str, Any] | None = None) -> QueryResult: ...
     def filter_lines(
         self,

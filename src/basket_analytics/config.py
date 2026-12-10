@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tomllib
 from dataclasses import dataclass
 from datetime import date
@@ -12,6 +13,12 @@ from basket_analytics.exceptions import ConfigError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "settings.toml"
+CONFIG_ENV = "BASKET_CONFIG"  # environment variable naming another settings file
+
+
+def config_path() -> Path:
+    """The settings file to use: ``$BASKET_CONFIG`` if set, else config/settings.toml."""
+    return Path(os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG_PATH)
 
 
 @dataclass(frozen=True)

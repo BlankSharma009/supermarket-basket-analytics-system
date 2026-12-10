@@ -9,7 +9,7 @@ from typing import Any
 
 from basket_analytics.exceptions import BasketAnalyticsError, ValidationError
 from basket_analytics.logging_setup import ActivityLogger
-from basket_analytics.models import LineFilter, QueryResult
+from basket_analytics.models import LineFilter, QueryParameter, QueryResult
 from basket_analytics.repositories.ports import AnalyticsQueries
 from basket_analytics.services._parsing import (
     parse_int,
@@ -102,6 +102,10 @@ class QueryService:
 
     def catalogue(self) -> Mapping[str, str]:
         return self.queries.catalogue()
+
+    def parameters(self, name: str) -> list[QueryParameter]:
+        """The inputs a predefined query takes, for building its form."""
+        return self.queries.query_parameters(name)
 
     def run_named(self, name: str, params: Mapping[str, Any] | None = None) -> QueryResult:
         try:

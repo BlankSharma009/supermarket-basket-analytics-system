@@ -2,7 +2,7 @@
 
 from basket_analytics.models.basket import Basket, BasketLine, Category, Item, Member
 from basket_analytics.models.cleaning import CleaningReport, RejectedRow, SourceInfo
-from basket_analytics.models.query import LineFilter, QueryResult
+from basket_analytics.models.query import LineFilter, QueryParameter, QueryResult
 
 __all__ = [
     "Basket",
@@ -12,6 +12,7 @@ __all__ = [
     "Item",
     "LineFilter",
     "Member",
+    "QueryParameter",
     "QueryResult",
     "RejectedRow",
     "SourceInfo",

@@ -191,6 +191,36 @@ class VisualisationService:
         ax.axis("off")
         return fig
 
+    # -- charts from any table (filtered views, recommendations) ------------------------
+
+    @staticmethod
+    def bar_chart(frame, label: str, value: str, title: str, xlabel: str) -> Figure:
+        """Horizontal bar chart of ``value`` per ``label``, largest at the top."""
+        data = frame.iloc[::-1]
+        fig = Figure(figsize=(9, max(3.0, 0.42 * len(data) + 1.2)), layout="constrained")
+        ax = fig.subplots()
+        ax.barh(data[label].astype(str), data[value], color=PRIMARY)
+        for y, number in enumerate(data[value]):
+            text = f" {number:,.2f}" if isinstance(number, float) else f" {number:,}"
+            ax.text(number, y, text, va="center", fontsize=9, color=TEXT)
+        _style(ax, title, xlabel, "")
+        ax.grid(axis="y", visible=False)
+        return fig
+
+    @staticmethod
+    def line_chart(frame, x: str, y: str, title: str, xlabel: str, ylabel: str) -> Figure:
+        fig = Figure(figsize=(10, 4.2), layout="constrained")
+        ax = fig.subplots()
+        ax.plot(frame[x].astype(str), frame[y], marker="o", color=PRIMARY, linewidth=2)
+        _style(ax, title, xlabel, ylabel)
+        ax.set_ylim(bottom=0)
+        ax.tick_params(axis="x", rotation=60, labelsize=8)
+        if len(frame) > 40:  # daily data: show about 20 labels
+            step = max(1, len(frame) // 20)
+            for i, tick in enumerate(ax.get_xticklabels()):
+                tick.set_visible(i % step == 0)
+        return fig
+
     # -- saving -------------------------------------------------------------------------
 
     def save(self, figure: Figure, name: str, dpi: int = 200) -> Path:

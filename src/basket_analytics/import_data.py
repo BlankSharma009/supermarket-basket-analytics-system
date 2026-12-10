@@ -13,13 +13,18 @@ import sys
 from pathlib import Path
 
 from basket_analytics.bootstrap import build_services
-from basket_analytics.config import DEFAULT_CONFIG_PATH, AppConfig
+from basket_analytics.config import AppConfig, config_path
 from basket_analytics.exceptions import BasketAnalyticsError, ConfigError
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Import the supermarket basket CSV into SQLite.")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="settings file (default: $BASKET_CONFIG or config/settings.toml)",
+    )
     parser.add_argument("--replace", action="store_true", help="remove existing baskets first")
     parser.add_argument("--export-cleaned", action="store_true", help="write the cleaned CSV")
     parser.add_argument("--charts", action="store_true", help="save all charts as PNG")
@@ -27,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        config = AppConfig.load(args.config)
+        config = AppConfig.load(args.config or config_path())
     except ConfigError as error:
         print(f"Configuration error: {error}", file=sys.stderr)
         return 2

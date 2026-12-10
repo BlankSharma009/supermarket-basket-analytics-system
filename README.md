@@ -5,13 +5,13 @@ visualises supermarket basket data, built for the WM9QF-15 Programming for
 Artificial Intelligence individual assessment. It uses SQLite, pandas,
 matplotlib, Streamlit and pytest.
 
-> **Status:** the data layer (SQLite schema, loading, cleaning, repositories
-> and queries) and the services and algorithms layer (analytics, co-occurrence
-> graph, heap ranking, BFS, charts, CSV and Excel export, activity logging,
-> command-line import) are built and tested. See
-> [docs/03_database_design.md](docs/03_database_design.md) and
-> [docs/04_services_and_algorithms.md](docs/04_services_and_algorithms.md).
-> The Streamlit dashboard is next.
+> **Status:** all layers are built and tested: data layer, services and
+> algorithms, and the Streamlit dashboard. See
+> [docs/03_database_design.md](docs/03_database_design.md),
+> [docs/04_services_and_algorithms.md](docs/04_services_and_algorithms.md) and
+> [docs/05_dashboard.md](docs/05_dashboard.md).
+
+![Dashboard overview](docs/images/dashboard/01_overview.png)
 
 ## Key features
 
@@ -107,6 +107,9 @@ src/basket_analytics/
                               charts and exports
     bootstrap.py              composition root: wires adapters into services
     import_data.py            command-line import
+    frontend/                 Streamlit dashboard: app.py, state, components, pages/
+app.py                        dashboard entry point (streamlit run app.py)
+.streamlit/config.toml        dashboard theme
 outputs/                      charts (PNG) and exports (CSV, Excel), not committed
 tests/
     unit/                     cleaner, loader, privacy, config, models,
@@ -114,6 +117,7 @@ tests/
     integration/              schema, database manager, repositories, queries,
                               services, CLI, and end-to-end checks on the real
                               dataset
+    frontend/                 every dashboard page run headless with AppTest
 ```
 
 ## Set up (macOS / Linux)
@@ -148,16 +152,20 @@ an Excel workbook to `outputs/exports/`.
 
 ## Run the app
 
-Once the dashboard is built, run it from the repository root:
+From the repository root:
 
 ```text
-streamlit run src/app.py
+streamlit run app.py
 ```
+
+It opens at http://localhost:8501. If the database is empty, open
+**Data import** and press **Run import**. To use another settings file, set
+`BASKET_CONFIG=path/to/settings.toml`.
 
 ## Run the tests
 
 ```text
-pytest                 # 415 tests, about 10 seconds
+pytest                 # 442 tests, about 30 seconds
 pytest -m dataset      # only the end-to-end check on the real CSV in data/raw/
 pytest --cov           # with coverage
 ruff check src tests   # lint
@@ -177,6 +185,8 @@ ruff check src tests   # lint
 - [docs/04_services_and_algorithms.md](docs/04_services_and_algorithms.md):
   services, algorithm complexity, heap versus SQL results, recommendation
   findings, chart and export safety, and tests.
+- [docs/05_dashboard.md](docs/05_dashboard.md): dashboard pages, screenshots,
+  privacy and usability choices, concurrency and tests.
 
 ## Use of AI
 

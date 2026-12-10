@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from basket_analytics.config import DEFAULT_CONFIG_PATH, AppConfig
+from basket_analytics.config import AppConfig, config_path
 from basket_analytics.database import DatabaseManager
 from basket_analytics.ingestion import CsvDataLoader, DataCleaner
 from basket_analytics.logging_setup import ActivityLogger, configure_logging
@@ -45,12 +45,16 @@ class AppServices:
     charts: VisualisationService
     exports: ReportExporter
 
+    def health(self) -> dict[str, object]:
+        """Integrity and data quality checks for the dashboard."""
+        return self.database.check_integrity()
+
     def close(self) -> None:
         self.database.close()
 
 
 def build_services(config: AppConfig | None = None, today: date | None = None) -> AppServices:
-    config = config or AppConfig.load(DEFAULT_CONFIG_PATH)
+    config = config or AppConfig.load(config_path())
     configure_logging(config)
     activity = ActivityLogger()
 
