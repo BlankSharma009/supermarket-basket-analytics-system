@@ -9,6 +9,8 @@ cleaned_csv = "data/processed/cleaned_baskets.csv"
 # BASKET_PSEUDONYM_KEY overrides it.
 pseudonym_key = "data/processed/pseudonym.key"
 log_file = "logs/app.log"
+# Charts (PNG), CSV and Excel exports
+output_dir = "outputs"
 
 [database]
 busy_timeout_ms = 5000

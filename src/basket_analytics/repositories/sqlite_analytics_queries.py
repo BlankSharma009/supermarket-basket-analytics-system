@@ -232,6 +232,24 @@ class SqliteAnalyticsQueries:
             sql=_tidy(sql), columns=names, rows=rows, params=tuple([*params, limit, offset])
         )
 
+    def all_lines(self, criteria: LineFilter, pseudonymise: bool = True) -> QueryResult:
+        """Every matching line, unpaged, for filtered analytics and exports (FR-28, FR-35).
+
+        Pseudonymised by default because the result usually leaves the system.
+        """
+        where, params = self._where(criteria)
+        columns = _PSEUDONYMISED_COLUMNS if pseudonymise else _INTERNAL_COLUMNS
+        sql = (
+            _FILTER_BASE.format(columns=columns)
+            + where
+            + "\nORDER BY l.purchase_date, l.transaction_id, l.basket_item_id"
+        )
+        cursor = self.db.connection.execute(sql, params)
+        names = tuple(d[0] for d in cursor.description)
+        rows = tuple(tuple(row) for row in cursor.fetchall())
+        _log.info("unpaged filter returned %s rows", len(rows))
+        return QueryResult(sql=_tidy(sql), columns=names, rows=rows, params=tuple(params))
+
     def count_lines(self, criteria: LineFilter) -> int:
         where, params = self._where(criteria)
         # Only fixed fragments are joined; every value is in params (see _where).

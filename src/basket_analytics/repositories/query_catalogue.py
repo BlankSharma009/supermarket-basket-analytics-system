@@ -88,6 +88,16 @@ CATALOGUE: dict[str, QuerySpec] = {
         """,
         {"limit": _LIMIT},
     ),
+    "largest_baskets": QuerySpec(
+        "Baskets with the most distinct items",
+        """
+        SELECT transaction_id, member_key, purchase_date, distinct_items, total_quantity
+        FROM v_basket_summary
+        ORDER BY distinct_items DESC, transaction_id
+        LIMIT :limit
+        """,
+        {"limit": _LIMIT},
+    ),
     "monthly_activity": QuerySpec(
         "Baskets, members and lines per month",
         "SELECT * FROM v_monthly_activity ORDER BY purchase_year_month",

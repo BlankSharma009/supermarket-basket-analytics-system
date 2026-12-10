@@ -34,6 +34,34 @@ def configure_logging(config: AppConfig) -> logging.Logger:
     return logger
 
 
+class ActivityLogger:
+    """Records user activity and errors (FR-37) as one structured line each.
+
+    Call sites pass ids, counts and names, never member numbers; the
+    redacting filter is a second line of defence.
+    """
+
+    def __init__(self, logger: logging.Logger | None = None) -> None:
+        self._log = logger or get_logger("activity")
+
+    @staticmethod
+    def _format(action: str, details: dict[str, object]) -> str:
+        parts = " ".join(f"{key}={value}" for key, value in sorted(details.items()))
+        return f"{action} {parts}".strip()
+
+    def record(self, action: str, **details: object) -> None:
+        self._log.info(self._format(action, details))
+
+    def failure(self, action: str, error: BaseException, **details: object) -> None:
+        """An expected, handled failure (validation, not found, conflict)."""
+        details["error"] = type(error).__name__
+        self._log.warning(self._format(action, details) + f" message={error}")
+
+    def unexpected(self, action: str, error: BaseException) -> None:
+        """A bug or environment problem: logged with its traceback."""
+        self._log.error(self._format(action, {"error": type(error).__name__}), exc_info=error)
+
+
 def get_logger(name: str) -> logging.Logger:
     """Child logger under the application logger, e.g. ``get_logger("repositories")``."""
     logger = logging.getLogger(f"{LOGGER_NAME}.{name}")

@@ -23,6 +23,7 @@ class AppConfig:
     cleaned_csv: Path
     pseudonym_key: Path
     log_file: Path
+    output_dir: Path = PROJECT_ROOT / "outputs"
     busy_timeout_ms: int = 5000
     date_format: str = "%d-%m-%Y"
     min_purchase_date: date = date(2000, 1, 1)
@@ -57,8 +58,8 @@ class AppConfig:
                 raise ConfigError(f"[{name}] must be a table")
             return value
 
-        def path(key: str) -> Path:
-            raw = section("paths").get(key)
+        def path(key: str, default: str | None = None) -> Path:
+            raw = section("paths").get(key, default)
             if not isinstance(raw, str) or not raw.strip():
                 raise ConfigError(f"[paths] {key} must be a non-empty string")
             candidate = Path(raw)
@@ -86,6 +87,7 @@ class AppConfig:
             cleaned_csv=path("cleaned_csv"),
             pseudonym_key=path("pseudonym_key"),
             log_file=path("log_file"),
+            output_dir=path("output_dir", "outputs"),
             busy_timeout_ms=number("database", "busy_timeout_ms", 5000, 0),
             date_format=str(cleaning.get("date_format", "%d-%m-%Y")),
             min_purchase_date=min_date,

@@ -5,10 +5,13 @@ visualises supermarket basket data, built for the WM9QF-15 Programming for
 Artificial Intelligence individual assessment. It uses SQLite, pandas,
 matplotlib, Streamlit and pytest.
 
-> **Status:** the data layer is built and tested: SQLite schema, loading,
-> cleaning, repositories and queries (see
-> [docs/03_database_design.md](docs/03_database_design.md)). The services,
-> algorithms and dashboard are next.
+> **Status:** the data layer (SQLite schema, loading, cleaning, repositories
+> and queries) and the services and algorithms layer (analytics, co-occurrence
+> graph, heap ranking, BFS, charts, CSV and Excel export, activity logging,
+> command-line import) are built and tested. See
+> [docs/03_database_design.md](docs/03_database_design.md) and
+> [docs/04_services_and_algorithms.md](docs/04_services_and_algorithms.md).
+> The Streamlit dashboard is next.
 
 ## Key features
 
@@ -99,10 +102,18 @@ src/basket_analytics/
     ingestion/                CsvDataLoader, DataCleaner
     database/                 schema.sql, DatabaseManager, read-only SQL guard
     repositories/             ports (Protocols) and their SQLite adapters
+    algorithms/               CoOccurrenceGraph, top_k (bounded heap), BFS
+    services/                 import, basket CRUD, query, analytics, algorithms,
+                              charts and exports
+    bootstrap.py              composition root: wires adapters into services
+    import_data.py            command-line import
+outputs/                      charts (PNG) and exports (CSV, Excel), not committed
 tests/
-    unit/                     cleaner, loader, privacy, config, models, layering
+    unit/                     cleaner, loader, privacy, config, models,
+                              algorithms, layering
     integration/              schema, database manager, repositories, queries,
-                              and an end-to-end check on the real dataset
+                              services, CLI, and end-to-end checks on the real
+                              dataset
 ```
 
 ## Set up (macOS / Linux)
@@ -121,6 +132,20 @@ py -3.11 -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
+## Import the data from the command line
+
+With the CSV in `data/raw/`:
+
+```text
+python -m basket_analytics.import_data                    # import (merge)
+python -m basket_analytics.import_data --replace          # rebuild from scratch
+python -m basket_analytics.import_data --export-cleaned --charts --report
+```
+
+`--export-cleaned` writes the cleaned data with pseudonymised members,
+`--charts` saves seven PNG charts to `outputs/charts/`, and `--report` writes
+an Excel workbook to `outputs/exports/`.
+
 ## Run the app
 
 Once the dashboard is built, run it from the repository root:
@@ -132,7 +157,7 @@ streamlit run src/app.py
 ## Run the tests
 
 ```text
-pytest                 # 307 tests, about 4 seconds
+pytest                 # 415 tests, about 10 seconds
 pytest -m dataset      # only the end-to-end check on the real CSV in data/raw/
 pytest --cov           # with coverage
 ruff check src tests   # lint
@@ -149,6 +174,9 @@ ruff check src tests   # lint
 - [docs/03_database_design.md](docs/03_database_design.md): schema, ER
   diagram, constraints, triggers, views, privacy, SQL injection protection,
   concurrency, cleaning rules, edge cases and example queries.
+- [docs/04_services_and_algorithms.md](docs/04_services_and_algorithms.md):
+  services, algorithm complexity, heap versus SQL results, recommendation
+  findings, chart and export safety, and tests.
 
 ## Use of AI
 

@@ -78,3 +78,50 @@ def test_no_sql_is_built_with_f_strings_from_parameters_outside_whitelists():
                             if not names <= allowed_names:
                                 problems.append(f"{path.name}:{node.lineno} {names}")
     assert problems == []
+
+
+def _module_imports(path: Path) -> set[str]:
+    """Full dotted module names imported by a file."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            found.add(node.module)
+    return found
+
+
+def test_algorithms_are_pure_domain_code():
+    """Algorithms use only the standard library: no pandas, SQL, services or I/O layers."""
+    for path in (SRC / "algorithms").rglob("*.py"):
+        for module in _module_imports(path):
+            if module.startswith("basket_analytics"):
+                assert module.startswith("basket_analytics.algorithms"), (path.name, module)
+            else:
+                assert module.split(".")[0] in {
+                    "__future__",
+                    "collections",
+                    "dataclasses",
+                    "functools",
+                    "heapq",
+                    "itertools",
+                    "typing",
+                }, (path.name, module)
+
+
+def test_services_depend_on_ports_not_adapters():
+    """Services see repositories only through ports; only bootstrap names SQLite adapters."""
+    forbidden = (
+        "basket_analytics.database",
+        "basket_analytics.repositories.sqlite",
+        "basket_analytics.bootstrap",
+    )
+    offenders = [
+        f"{path.name}: {module}"
+        for path in (SRC / "services").rglob("*.py")
+        for module in _module_imports(path)
+        if module.startswith(forbidden)
+        or module in {"basket_analytics.repositories"}  # package re-exports the adapters
+    ]
+    assert offenders == []
