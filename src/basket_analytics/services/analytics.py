@@ -42,10 +42,66 @@ class BasketAnalytics:
     # -- whole dataset --------------------------------------------------------------
 
     def summary(self) -> dict[str, Any]:
-        """Headline counts (FR-20); raw rows read come from the last import."""
+        """Headline counts of the cleaned data (FR-20) plus the data-quality checks."""
         counts = self._frame("summary_counts").iloc[0].to_dict()
         quality = self._frame("data_quality").iloc[0].to_dict()
         return {**counts, **{f"quality_{k}": v for k, v in quality.items()}}
+
+    def provenance(self) -> dict[str, Any]:
+        """The last successful import and what cleaning did to it ({} if nothing imported)."""
+        rows = self._frame("data_provenance")
+        return {} if rows.empty else rows.iloc[0].to_dict()
+
+    def headline_trends(self, window: int = 12) -> dict[str, Any]:
+        """Headline KPIs for the latest ``window`` months, compared with the window before.
+
+        Returns ``{"window": months, "kpis": {...}}``. Each KPI has ``value``
+        (latest window), ``change_pct`` (vs the previous window, None without
+        enough history) and ``series`` (monthly values for a sparkline). Uses
+        the cleaned monthly activity, so it shares the scope of every other
+        figure. With fewer than two windows of history the window
+        shrinks to half the months available.
+        """
+        monthly = self.monthly_activity()
+        if monthly.empty:
+            return {}
+        months = len(monthly)
+        span = min(window, max(months // 2, 1))
+        recent = monthly.tail(span)
+        prior = monthly.iloc[-2 * span : -span] if months >= 2 * span else monthly.iloc[0:0]
+
+        def kpi(series: pd.Series, recent_value: float, prior_value: float | None) -> dict:
+            change = (
+                None
+                if prior_value in (None, 0) or prior.empty
+                else round((recent_value - prior_value) / prior_value * 100, 1)
+            )
+            return {"value": recent_value, "change_pct": change, "series": series.tolist()}
+
+        def ratio(frame: pd.DataFrame) -> float | None:
+            baskets = frame["basket_count"].sum()
+            return float(frame["line_count"].sum() / baskets) if baskets else None
+
+        per_basket = (monthly["line_count"] / monthly["basket_count"]).round(3)
+        kpis = {
+            "baskets": kpi(
+                monthly["basket_count"],
+                int(recent["basket_count"].sum()),
+                int(prior["basket_count"].sum()) if not prior.empty else None,
+            ),
+            "lines": kpi(
+                monthly["line_count"],
+                int(recent["line_count"].sum()),
+                int(prior["line_count"].sum()) if not prior.empty else None,
+            ),
+            "items_per_basket": kpi(per_basket, ratio(recent) or 0.0, ratio(prior)),
+            "monthly_members": kpi(
+                monthly["member_count"],
+                round(float(recent["member_count"].mean()), 1),
+                round(float(prior["member_count"].mean()), 1) if not prior.empty else None,
+            ),
+        }
+        return {"window": span, "kpis": kpis}
 
     def top_items(self, n: int = 10) -> pd.DataFrame:
         return self._frame("top_items", limit=n)

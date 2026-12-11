@@ -166,6 +166,40 @@ class AlgorithmService:
         return result, (time.perf_counter() - started) * 1000
 
     def compare_top_items(self, k: int = 10) -> RankingComparison:
+        return self._report(self._top_items_run(k))
+
+    def compare_top_members(self, k: int = 10) -> RankingComparison:
+        return self._report(self._top_members_run(k))
+
+    def compare_largest_baskets(self, k: int = 10) -> RankingComparison:
+        return self._report(self._largest_baskets_run(k))
+
+    def benchmark(self, k: int = 10, repeats: int = 5) -> list[RankingComparison]:
+        """Every ranking ``repeats`` times, for timing statistics (one log line)."""
+        _check_k(k)
+        _check_k(repeats, "repeats")
+        if repeats > 50:
+            raise ValidationError("repeats must be a whole number from 1 to 50.")
+        runs = [
+            run(k)
+            for _ in range(repeats)
+            for run in (self._top_items_run, self._top_members_run, self._largest_baskets_run)
+        ]
+        self.activity.record(
+            "heap_vs_sql_benchmark",
+            k=k,
+            repeats=repeats,
+            all_match=all(r.matches for r in runs),
+        )
+        return runs
+
+    def scaling(self, ks: list[int], repeats: int = 3) -> list[RankingComparison]:
+        """Top items by baskets for each k, to show how both methods scale with k."""
+        runs = [self._top_items_run(_check_k(k)) for k in ks for _ in range(repeats)]
+        self.activity.record("heap_vs_sql_scaling", ks=len(ks), repeats=repeats)
+        return runs
+
+    def _top_items_run(self, k: int) -> RankingComparison:
         _check_k(k)
         graph = self.graph()
         started = time.perf_counter()
@@ -173,9 +207,9 @@ class AlgorithmService:
         heap_ms = (time.perf_counter() - started) * 1000
         rows, sql_ms = self._timed_sql("top_items", k)
         sql = [(r["item_name"], r["basket_count"]) for r in rows]
-        return self._report(RankingComparison("items by baskets", k, heap, sql, heap_ms, sql_ms))
+        return RankingComparison("items by baskets", k, heap, sql, heap_ms, sql_ms)
 
-    def compare_top_members(self, k: int = 10) -> RankingComparison:
+    def _top_members_run(self, k: int) -> RankingComparison:
         """Members by baskets, then lines; keyed by pseudonym."""
         _check_k(k)
         lines = self.queries.all_lines(LineFilter(), pseudonymise=True)
@@ -191,11 +225,9 @@ class AlgorithmService:
         heap = [(member, score) for member, score in ranked]
         rows, sql_ms = self._timed_sql("most_active_members", k)
         sql = [(r["member_key"], (r["basket_count"], r["line_count"])) for r in rows]
-        return self._report(
-            RankingComparison("members by baskets, lines", k, heap, sql, heap_ms, sql_ms)
-        )
+        return RankingComparison("members by baskets, lines", k, heap, sql, heap_ms, sql_ms)
 
-    def compare_largest_baskets(self, k: int = 10) -> RankingComparison:
+    def _largest_baskets_run(self, k: int) -> RankingComparison:
         """Baskets by distinct items. Ties go to the lower basket id, as in SQL."""
         _check_k(k)
         sets = list(self._basket_sizes())
@@ -205,9 +237,7 @@ class AlgorithmService:
         heap_ms = (time.perf_counter() - started) * 1000
         rows, sql_ms = self._timed_sql("largest_baskets", k)
         sql = [(r["transaction_id"], r["distinct_items"]) for r in rows]
-        return self._report(
-            RankingComparison("baskets by distinct items", k, heap, sql, heap_ms, sql_ms)
-        )
+        return RankingComparison("baskets by distinct items", k, heap, sql, heap_ms, sql_ms)
 
     def _basket_sizes(self):
         lines = self.queries.all_lines(LineFilter(), pseudonymise=True)

@@ -99,6 +99,7 @@ ALL_PAGES = [
     "search",
     "sql",
     "analytics",
+    "forecast",
     "recommendations",
     "exports",
 ]
@@ -111,7 +112,7 @@ def test_every_page_renders_on_loaded_data(loaded_app, name):
     assert at.title, "every page has a title"
 
 
-@pytest.mark.parametrize("name", ["overview", "analytics", "recommendations", "search"])
+@pytest.mark.parametrize("name", ["overview", "analytics", "forecast", "recommendations", "search"])
 def test_pages_cope_with_an_empty_database(empty_app, name):
     at = page(name).run()
     assert not at.exception, [e.value for e in at.exception]
@@ -121,13 +122,15 @@ def test_overview_shows_counts_and_quality(loaded_app):
     at = page("overview").run()
     metrics = {m.label: m.value for m in at.metric}
     assert metrics["Baskets"] == "4" and metrics["Members"] == "4"
+    assert any(label.startswith("Baskets · ") for label in metrics)
+    assert "Items / basket" in metrics and "Members / month" in metrics
     assert at.success and "integrity checks pass" in at.success[0].value
 
 
 def test_entry_script_builds_navigation(loaded_app):
     at = AppTest.from_file(str(REPO / "app.py"), default_timeout=30).run()
     assert not at.exception, [e.value for e in at.exception]
-    assert at.title[0].value == "Supermarket basket analytics"
+    assert at.title[0].value == "Basket Insights"
 
 
 def test_import_page_runs_an_import(empty_app):
@@ -225,10 +228,22 @@ def test_named_query_with_parameters(loaded_app):
 def test_recommendations_and_heap_vs_sql(loaded_app):
     at = page("recommendations").run()
     _no_errors(at)
-    _button(at, "Run the comparison").click().run()
+    _button(at, "Run the benchmark").click().run()
     _no_errors(at)
-    comparison = at.dataframe[-1].value
-    assert list(comparison["results match"]) == ["yes", "yes", "yes"]
+    summary = next(df.value for df in at.dataframe if "all match" in df.value.columns)
+    assert len(summary) == 3 and summary["all match"].all()
+    side_by_side = next(df.value for df in at.dataframe if "same" in df.value.columns)
+    assert side_by_side["same"].all()
+
+
+def test_action_plan_and_forecast_pages(loaded_app):
+    at = page("recommendations").run()
+    _no_errors(at)
+    assert any("Recommendations" == m.label for m in at.metric)
+    at = page("forecast").run()
+    _no_errors(at)
+    assert at.title[0].value == "Demand forecast"
+    assert any(m.label == "Accuracy" for m in at.metric)
 
 
 def test_analytics_never_shows_member_numbers(loaded_app):

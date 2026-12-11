@@ -27,16 +27,20 @@ temporary database).
 ```text
 app.py                               entry point (adds src/ to the path if needed)
 src/basket_analytics/frontend/
-    app.py                           page setup and sidebar navigation (st.navigation)
+    app.py                           page setup, theme, sidebar and next-step footer
+    navigation.py                    page list, suggested flow, quick links between pages
+    theme.py                         colour palette and stylesheet (shared with the charts)
+    assets/                          logo and tab icon (SVG)
     state.py                         one AppServices per server process (st.cache_resource)
     components.py                    error display, tables, charts, CSV downloads
     pages/
-        overview.py                  headline figures, data quality, key charts
+        overview.py                  KPIs, top recommendations, trends, data pipeline and quality
         data_import.py               run an import, cleaning report, rejected rows, checks
         records.py                   basket and item CRUD, categories, aliases, erasure
         search.py                    combined filters, paging, filtered analytics, CSV
         sql.py                       predefined queries with parameter forms, own SQL
         analytics.py                 items, members, trends, sizes, pairs, repeats
+        forecast.py                  backtested demand forecast, outlook, seasonality
         recommendations.py           also bought, BFS, shortest path, network, heap vs SQL
         exports.py                   Excel report, chart pack, activity log
 ```
@@ -56,14 +60,34 @@ Design rules, checked by `tests/unit/test_layer_boundaries.py`:
 
 | Page | What the user can do | Requirements |
 |---|---|---|
-| Overview | Headline counts, date range, mean basket size, data quality checks, top items and monthly trend | FR-20, FR-24 |
+| Overview | Executive landing page: KPIs for the latest 12 months with year-on-year change and monthly sparklines, top two recommendations, monthly trend and top items, the data pipeline (raw CSV rows, rejected, duplicates merged, names standardised, lines analysed), dataset totals and integrity checks | FR-20, FR-24 |
 | Data import | Merge or replace import (replace needs a ticked confirmation), cleaning report, rejected rows by reason, integrity checks, download of cleaned data (pseudonymised) | FR-01 to FR-10 |
 | Records | Find a basket by id or code; add, re-quantify, replace and remove items; correct member or date; delete a basket; create a basket with several items; list a member's baskets; change item categories; add aliases; erase a member | FR-11 to FR-17 |
 | Search | Member, item text, category, date range, year, month, weekday, basket size and item frequency filters, combined; sort; page; CSV of all matches; charts and tables for the filtered subset | FR-18, FR-28, FR-35 |
 | SQL queries | Every predefined query with a form built from its parameter types; free read-only SQL with examples | FR-19 |
 | Analytics | Top and least items, active members, monthly and daily trends, basket sizes, item pairs with support, confidence and lift, repeat purchases, categories and weekdays, each with CSV download | FR-21 to FR-27, FR-33 |
-| Recommendations | Also-bought ranked by lift, count or confidence; BFS neighbourhood; shortest chain between items; most connected items; network chart; heap vs SQL comparison | FR-26, FR-29 to FR-32 |
+| Forecast | Baskets per week or month, overall or for one item or category; six models backtested on the latest periods, best one used, with 80% and 95% intervals; model comparison; rising and falling items and categories; seasonal profile | — |
+| Recommendations | Prioritised action plan drawn from the data (demand, basket size, stock, cross-sell, layout, loyalty, staffing, seasonality, range); also-bought ranked by lift, count or confidence; BFS neighbourhood; shortest chain between items; most connected items; network chart; heap vs SQL benchmark (repeated timings, speed-up, scaling with k, side-by-side results) | FR-26, FR-29 to FR-32 |
 | Reports and exports | Excel report, all charts as PNG (zip), the last 40 lines of the activity log | FR-35 to FR-37 |
+
+## Data scope and product shell
+
+Every analysis page shows the same scope chips in its header: **Cleaned data
+only**, the number of baskets and lines analysed, the period covered and the
+import run they came from. The sidebar repeats them under the navigation, and
+every page ends with a product footer (name, MVP version, privacy note).
+
+"Cleaned data only" is enforced in the query layer, not just stated: every
+predefined analytical query in `repositories/query_catalogue.py` starts from
+`basket_items` (the cleaned, de-duplicated lines) and inner-joins outwards.
+Rejected CSV rows never reach the database, and empty baskets, catalogue items
+nobody bought and members without baskets are left out of every count, share
+and denominator (support and lift included). They are still reported, as
+integrity checks on the overview. `test_analysis_uses_only_cleaned_lines`
+adds such rows and checks that no figure changes.
+
+Tables show readable headers (`basket_share_pct` becomes "Basket share %")
+through `column_config`; the data and CSV downloads keep the original names.
 
 ## Screenshots
 

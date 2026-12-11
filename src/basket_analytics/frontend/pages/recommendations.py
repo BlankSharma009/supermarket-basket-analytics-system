@@ -7,7 +7,16 @@ import io
 import pandas as pd
 import streamlit as st
 
-from basket_analytics.frontend.components import chart, guarded, page_header, table
+from basket_analytics.frontend.components import (
+    chart,
+    csv_download,
+    guarded,
+    insight_cards,
+    metric_row,
+    page_header,
+    summary_box,
+    table,
+)
 from basket_analytics.frontend.state import services
 
 _RANKS = {
@@ -27,15 +36,23 @@ def _network_png(top_n: int, min_weight: int, version: tuple[int, ...]) -> bytes
     return buffer.getvalue()
 
 
+@st.cache_data(show_spinner="Reading the data for recommendations...", max_entries=5)
+def action_plan(version: tuple[int, ...]):
+    """The action plan runs dozens of queries and forecasts, so it is cached per data version."""
+    return services().insights.action_plan()
+
+
 def render() -> None:
     page_header(
         "Recommendations and item graph",
-        "Built on an in-memory co-occurrence graph (adjacency list) that is rebuilt "
-        "automatically after any import or edit.",
+        "A prioritised action plan drawn from the data, item-to-item recommendations from an "
+        "in-memory co-occurrence graph, and a benchmark of the heap against SQL.",
     )
-    recommend, explore, network, compare = st.tabs(
-        ["Also bought", "Explore the graph", "Network chart", "Heap vs SQL"]
+    plan, recommend, explore, network, compare = st.tabs(
+        ["Action plan", "Also bought", "Explore the graph", "Network chart", "Heap vs SQL"]
     )
+    with plan, guarded("action_plan"):
+        _plan()
     with recommend, guarded("recommend"):
         _recommend()
     with explore, guarded("graph_explore"):
@@ -44,6 +61,52 @@ def render() -> None:
         _network()
     with compare, guarded("heap_vs_sql"):
         _compare()
+
+
+def _plan() -> None:
+    app = services()
+    insights = action_plan(app.baskets.data_version())
+    if not insights:
+        st.info("Import data first.")
+        return
+    by_priority = pd.Series([i.priority for i in insights]).value_counts()
+    metric_row(
+        {
+            "Recommendations": len(insights),
+            "High priority": int(by_priority.get("High", 0)),
+            "Medium priority": int(by_priority.get("Medium", 0)),
+            "Low priority": int(by_priority.get("Low", 0)),
+        }
+    )
+    high = [i for i in insights if i.priority == "High"]
+    if high:
+        summary_box(
+            "**Start here:** " + "; ".join(i.title.lower() for i in high[:3]) + ". "
+            "Each card gives the action and the evidence behind it.",
+            "plan",
+        )
+    areas = sorted({i.area for i in insights})
+    chosen = st.pills("Filter by area", areas, selection_mode="multi", key="plan_areas")
+    shown = [i for i in insights if not chosen or i.area in chosen]
+    insight_cards(shown)
+    frame = pd.DataFrame(
+        [
+            {
+                "priority": i.priority,
+                "area": i.area,
+                "finding": i.title,
+                "action": i.action,
+                "evidence": i.evidence,
+            }
+            for i in shown
+        ]
+    )
+    st.write("")
+    csv_download(frame, "action_plan.csv", "Download action plan CSV")
+    st.caption(
+        "Rules use conservative thresholds: item forecasts count only at 80%+ backtest "
+        "accuracy, and associations are flagged as weak when lift is close to 1."
+    )
 
 
 def _items() -> list[str]:
@@ -165,26 +228,123 @@ def _network() -> None:
 def _compare() -> None:
     app = services()
     st.caption(
-        "Each ranking is computed twice: with the bounded heap in Python and with SQL "
-        "`ORDER BY ... LIMIT k`. Ties are broken the same way, so the two must match exactly. "
-        "Heap times exclude loading the data; SQL times include scanning the tables."
+        "Each ranking is computed both ways: with a bounded min-heap in Python "
+        "(O(n log k)) and with SQL `ORDER BY ... LIMIT k`. Ties are broken the same way, so "
+        "the results must match exactly. Heap times exclude loading the data; SQL times "
+        "include scanning the tables."
     )
-    k = st.slider("k", 1, 100, 10, key="compare_k")
-    if st.button("Run the comparison", type="primary", icon=":material/compare_arrows:"):
-        rows = []
-        for comparison in (
-            app.algorithms.compare_top_items(k),
-            app.algorithms.compare_top_members(k),
-            app.algorithms.compare_largest_baskets(k),
-        ):
-            rows.append(
-                {
-                    "ranking": comparison.what,
-                    "k": comparison.k,
-                    "results match": "yes" if comparison.matches else "NO",
-                    "heap ms": round(comparison.heap_ms, 2),
-                    "SQL ms": round(comparison.sql_ms, 2),
-                    "first 3 (heap)": ", ".join(str(key) for key, _ in comparison.heap[:3]),
-                }
-            )
-        table(pd.DataFrame(rows))
+    a, b, c = st.columns([1, 1, 1])
+    k = a.slider("k (results per ranking)", 1, 100, 10, key="compare_k")
+    repeats = b.slider("Repeats per method", 1, 20, 3, key="compare_repeats")
+    c.markdown("&nbsp;")
+    if c.button("Run the benchmark", type="primary", icon=":material/speed:", width="stretch"):
+        with st.status("Timing both methods...", expanded=False) as status:
+            status.update(label=f"Running each ranking {repeats} time(s)...")
+            runs = app.algorithms.benchmark(k, repeats)
+            status.update(label="Measuring how each method scales with k...")
+            scaling = app.algorithms.scaling([1, 10, 50, 100, 500], 1)
+            status.update(label="Benchmark complete", state="complete")
+        st.session_state["benchmark"] = (runs, scaling)
+    if "benchmark" not in st.session_state:
+        st.info("Run the benchmark to compare speed and check that both methods agree.")
+        return
+    runs, scaling = st.session_state["benchmark"]
+
+    frame = pd.DataFrame(
+        [
+            {"ranking": r.what, "k": r.k, "match": r.matches, "heap": r.heap_ms, "SQL": r.sql_ms}
+            for r in runs
+        ]
+    )
+    summary = (
+        frame.groupby("ranking", sort=False)
+        .agg(
+            **{
+                "runs": ("heap", "size"),
+                "all match": ("match", "all"),
+                "heap median ms": ("heap", "median"),
+                "heap min ms": ("heap", "min"),
+                "heap max ms": ("heap", "max"),
+                "SQL median ms": ("SQL", "median"),
+                "SQL min ms": ("SQL", "min"),
+                "SQL max ms": ("SQL", "max"),
+            }
+        )
+        .reset_index()
+    )
+    summary["speed-up"] = summary["SQL median ms"] / summary["heap median ms"]
+    summary["faster"] = summary["speed-up"].map(lambda x: "Heap" if x > 1 else "SQL")
+
+    matched = int(summary["all match"].sum())
+    total_heap, total_sql = summary["heap median ms"].sum(), summary["SQL median ms"].sum()
+    metric_row(
+        {
+            "Rankings that match": f"{matched} / {len(summary)}",
+            "Total heap time": f"{total_heap:,.2f} ms",
+            "Total SQL time": f"{total_sql:,.2f} ms",
+            "Overall speed-up": f"{total_sql / total_heap:,.1f}x" if total_heap else "n/a",
+        }
+    )
+    best = summary.loc[summary["speed-up"].idxmax()]
+    summary_box(
+        f"Across {repeats} run(s) of each ranking at k = {k}, "
+        + (
+            "**both methods returned identical results every time**. "
+            if matched == len(summary)
+            else "**some results differed; see the table below**. "
+        )
+        + f"The heap was fastest relative to SQL on *{best['ranking']}* "
+        f"({best['speed-up']:,.1f}x), because it works on data already in memory, while SQL "
+        "scans and sorts in the database on every call. SQL needs no data in memory, so "
+        "it suits one-off queries; the heap suits repeated rankings over a cached graph.",
+        "benchmark",
+    )
+
+    chart(app.charts.timing_chart(summary))
+    table(
+        summary.drop(columns=["heap min ms", "heap max ms", "SQL min ms", "SQL max ms"]).round(3),
+        **{
+            "all match": st.column_config.CheckboxColumn("results match"),
+            "speed-up": st.column_config.NumberColumn(format="%.1fx"),
+        },
+    )
+
+    scale = (
+        pd.DataFrame([{"k": r.k, "heap ms": r.heap_ms, "SQL ms": r.sql_ms} for r in scaling])
+        .groupby("k")
+        .median()
+        .reset_index()
+    )
+    chart(app.charts.scaling_chart(scale))
+    with st.expander("Why the curves look like this", expanded=True):
+        st.markdown(
+            "- **Heap:** one pass over n items keeping the best k: *O(n log k)*. Growing k "
+            "barely changes the time.\n"
+            "- **SQL:** aggregates every basket line, then sorts the groups, on every call, "
+            "so its time hardly depends on k.\n"
+            "- **Trade-off:** the heap needs the data in memory first (the graph is built once "
+            "per data version); SQL needs nothing cached. For *items by baskets* the counts "
+            "are already in the graph, so the heap only ranks them, hence the very large "
+            "speed-up."
+        )
+
+    st.markdown("**Side-by-side results (last run)**")
+    last = runs[-3:]
+    pick = st.selectbox("Ranking", [r.what for r in last], key="compare_pick")
+    run = next(r for r in last if r.what == pick)
+    rows = []
+    for rank in range(max(len(run.heap), len(run.sql))):
+        heap = run.heap[rank] if rank < len(run.heap) else (None, None)
+        sql = run.sql[rank] if rank < len(run.sql) else (None, None)
+        rows.append(
+            {
+                "rank": rank + 1,
+                "heap key": str(heap[0]),
+                "heap score": str(heap[1]),
+                "SQL key": str(sql[0]),
+                "SQL score": str(sql[1]),
+                "same": heap == sql,
+            }
+        )
+    table(pd.DataFrame(rows), height=300, same=st.column_config.CheckboxColumn("same"))
+    csv_download(summary.round(4), "heap_vs_sql_benchmark.csv", "Download benchmark CSV")

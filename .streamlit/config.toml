@@ -1,9 +1,15 @@
-# Dashboard theme: matches the blue used in every chart.
+# Dashboard theme: matches the palette in frontend/theme.py and the charts.
 [theme]
-primaryColor = "#2563eb"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f1f5f9"
+base = "light"
+primaryColor = "#0d9488"
+backgroundColor = "#f8fafc"
+secondaryBackgroundColor = "#eef2f6"
 textColor = "#0f172a"
+baseRadius = "medium"
+borderColor = "#e2e8f0"
+
+[client]
+toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false

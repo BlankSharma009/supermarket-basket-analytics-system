@@ -208,6 +208,23 @@ def test_filtered_analytics_with_no_match_is_empty(analytics):
     assert result.top_items.empty and result.monthly.empty
 
 
+def test_headline_trends_compare_two_windows(analytics):
+    trends = analytics.headline_trends()
+    monthly = analytics.monthly_activity()
+    window = trends["window"]
+    assert window == max(len(monthly) // 2, 1)
+    baskets = trends["kpis"]["baskets"]
+    assert baskets["value"] == monthly["basket_count"].tail(window).sum()
+    assert baskets["series"] == monthly["basket_count"].tolist()
+    assert set(trends["kpis"]) == {"baskets", "lines", "items_per_basket", "monthly_members"}
+
+
+def test_provenance_is_the_last_import(analytics):
+    provenance = analytics.provenance()
+    assert provenance["lines_loaded"] == analytics.summary()["line_count"]
+    assert provenance["rows_read"] >= provenance["lines_loaded"]
+
+
 # -- AlgorithmService ------------------------------------------------------------------------
 
 

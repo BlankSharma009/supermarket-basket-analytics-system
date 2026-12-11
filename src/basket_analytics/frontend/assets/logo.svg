@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="48" viewBox="0 0 240 48">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#0d9488"/></linearGradient></defs>
+  <rect x="2" y="6" width="36" height="36" rx="10" fill="url(#g)"/>
+  <path d="M10 20h20l-2.4 12.5a2 2 0 0 1-2 1.5H14.4a2 2 0 0 1-2-1.5L10 20z" fill="#0f172a"/>
+  <path d="M14.5 20l4-7M25.5 20l-4-7" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"/>
+  <text x="48" y="23" font-family="Inter,Segoe UI,sans-serif" font-size="15" font-weight="800" fill="#ffffff">Basket Insights</text>
+  <text x="48" y="39" font-family="Inter,Segoe UI,sans-serif" font-size="10.5" font-weight="600" fill="#5eead4" letter-spacing="1.4">SUPERMARKET ANALYTICS</text>
+</svg>

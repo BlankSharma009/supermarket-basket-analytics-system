@@ -171,3 +171,40 @@ def test_filter_by_category_and_weekday(queries, loaded):
     assert by_category.rows[0][by_category.columns.index("category_name")] == "Cheese"
     with pytest.raises(ValidationError):
         LineFilter(day_of_week=7).validate()
+
+
+# Queries whose results must not change when non-analysable rows are added.
+_SCOPED = (
+    "summary_counts",
+    "top_items",
+    "least_items",
+    "category_popularity",
+    "weekday_activity",
+    "most_active_members",
+    "largest_baskets",
+    "monthly_activity",
+    "daily_activity",
+    "basket_size_distribution",
+    "basket_size_stats",
+    "top_item_pairs",
+    "repeat_purchases",
+)
+
+
+def test_analysis_uses_only_cleaned_lines(queries, loaded, repo):
+    """Empty baskets, unbought items and members without baskets never reach a figure."""
+    before = {name: queries.run(name, PARAMS.get(name)).rows for name in _SCOPED}
+    repo.create_basket(999_001, date(2015, 1, 7))  # new member with an empty basket
+    repo.get_or_create_member(999_002)  # member without baskets
+    repo.get_or_create_item("never bought")  # catalogue item nobody bought
+    after = {name: queries.run(name, PARAMS.get(name)).rows for name in _SCOPED}
+    assert after == before
+    quality = queries.run("data_quality").as_dicts()[0]
+    assert (quality["empty_baskets"], quality["unused_items"]) == (1, 1)
+    assert quality["members_without_baskets"] == 1
+
+
+def test_data_provenance_reports_the_cleaning(queries, loaded):
+    row = queries.run("data_provenance").as_dicts()[0]
+    assert row["rows_read"] >= row["lines_loaded"] > 0
+    assert row["baskets_loaded"] == queries.run("summary_counts").as_dicts()[0]["basket_count"]

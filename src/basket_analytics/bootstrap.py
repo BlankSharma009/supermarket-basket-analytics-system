@@ -25,7 +25,9 @@ from basket_analytics.services import (
     AlgorithmService,
     BasketAnalytics,
     BasketService,
+    ForecastService,
     ImportService,
+    InsightService,
     QueryService,
     ReportExporter,
     VisualisationService,
@@ -42,6 +44,8 @@ class AppServices:
     queries: QueryService
     analytics: BasketAnalytics
     algorithms: AlgorithmService
+    forecasts: ForecastService
+    insights: InsightService
     charts: VisualisationService
     exports: ReportExporter
 
@@ -87,6 +91,7 @@ def build_services(config: AppConfig | None = None, today: date | None = None) -
     )
     analytics = BasketAnalytics(queries, activity)
     algorithms = AlgorithmService(basket_repo, queries, activity)
+    forecasts = ForecastService(basket_repo, queries, activity)
     return AppServices(
         config=config,
         database=database,
@@ -96,6 +101,8 @@ def build_services(config: AppConfig | None = None, today: date | None = None) -
         queries=QueryService(queries, activity),
         analytics=analytics,
         algorithms=algorithms,
+        forecasts=forecasts,
+        insights=InsightService(analytics, forecasts, activity),
         charts=VisualisationService(analytics, algorithms, config.output_dir, activity),
         exports=ReportExporter(analytics, queries, config.output_dir, activity),
     )
