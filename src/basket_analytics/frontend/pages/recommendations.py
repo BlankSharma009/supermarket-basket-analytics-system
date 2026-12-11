@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import io
-
 import pandas as pd
 import streamlit as st
 
@@ -18,22 +16,13 @@ from basket_analytics.frontend.components import (
     table,
 )
 from basket_analytics.frontend.state import services
+from basket_analytics.services.visualisation import LIFT_BANDS
 
 _RANKS = {
     "lift": "Lift: bought together more than chance",
     "count": "Count: baskets with both items (favours popular items)",
     "confidence": "Confidence: share of the item's baskets (same order as count)",
 }
-
-
-@st.cache_data(show_spinner="Drawing the network...", max_entries=20)
-def _network_png(top_n: int, min_weight: int, version: tuple[int, ...]) -> bytes:
-    """The network chart is the slowest to draw, so its PNG is cached per data version."""
-    buffer = io.BytesIO()
-    services().charts.network_chart(top_n, min_weight).savefig(
-        buffer, format="png", dpi=150, facecolor="white"
-    )
-    return buffer.getvalue()
 
 
 @st.cache_data(show_spinner="Reading the data for recommendations...", max_entries=5)
@@ -48,8 +37,8 @@ def render() -> None:
         "A prioritised action plan drawn from the data, item-to-item recommendations from an "
         "in-memory co-occurrence graph, and a benchmark of the heap against SQL.",
     )
-    plan, recommend, explore, network, compare = st.tabs(
-        ["Action plan", "Also bought", "Explore the graph", "Network chart", "Heap vs SQL"]
+    plan, recommend, network, explore, compare = st.tabs(
+        ["Action plan", "Also bought", "Item network", "Explore the graph", "Heap vs SQL"]
     )
     with plan, guarded("action_plan"):
         _plan()
@@ -217,12 +206,207 @@ def _explore() -> None:
         )
 
 
+_VIEWS = ["Product focus", "Category focus", "Pair matrix"]
+_RANK_CHOICES = {"Shared baskets": "count", "Lift": "lift"}
+
+
 def _network() -> None:
+    st.caption(
+        "Which products are bought together, and how strongly. **Shared baskets** counts "
+        "baskets with both; **lift** compares that with chance (1.0 = as often as two "
+        "unrelated products would meet, above 1 = a real affinity, below 1 = less often)."
+    )
+    view = st.segmented_control("View", _VIEWS, default=_VIEWS[0], key="net_view") or _VIEWS[0]
+    if view == "Pair matrix":
+        _pair_matrix()
+    else:
+        _focus("item" if view == "Product focus" else "category")
+
+
+def _focus_controls(kind: str) -> tuple[str, int, str, int, bool] | None:
     app = services()
-    a, b = st.columns(2)
-    top_n = a.slider("Items", 5, 30, 15)
-    min_weight = b.slider("Hide pairs seen in fewer than N baskets", 1, 200, 50)
-    st.image(_network_png(top_n, min_weight, app.baskets.data_version()))
+    algorithms = app.algorithms
+    if kind == "item":
+        categories = ["All categories", *algorithms.categories()]
+        a, b = st.columns([1, 2])
+        category = a.selectbox("Category", categories, key="net_category")
+        mapping = algorithms.item_categories()
+        names = [
+            name
+            for name in algorithms.graph().nodes()
+            if category == "All categories" or mapping.get(name, ("", ""))[0] == category
+        ]
+        if not names:
+            st.info("No product in this category appears in a basket.")
+            return None
+        start = names.index("whole milk") if "whole milk" in names else 0
+        centre = b.selectbox("Product", names, index=start, key=f"net_item_{category}")
+        default_min = 10
+    else:
+        names = algorithms.categories()
+        if not names:
+            st.info("Import data first.")
+            return None
+        start = names.index("Dairy and eggs") if "Dairy and eggs" in names else 0
+        centre = st.selectbox("Category", names, index=start, key="net_focus_category")
+        default_min = 50
+    a, b, c = st.columns([1.2, 1, 1])
+    k = a.slider("Partners shown", 3, 12, 8, key=f"net_k_{kind}")
+    rank_label = (
+        b.segmented_control(
+            "Rank partners by",
+            list(_RANK_CHOICES),
+            default="Shared baskets",
+            key=f"net_rank_{kind}",
+        )
+        or "Shared baskets"
+    )
+    min_together = c.number_input(
+        "Pairs in at least N baskets",
+        1,
+        1000,
+        default_min,
+        key=f"net_min_{kind}",
+        help="Pairs seen only a few times get extreme lift by chance; this hides them.",
+    )
+    cross = st.toggle("Show links between partners", True, key=f"net_cross_{kind}")
+    return centre, k, _RANK_CHOICES[rank_label], int(min_together), cross
+
+
+def _focus(kind: str) -> None:
+    app = services()
+    controls = _focus_controls(kind)
+    if controls is None:
+        return
+    centre, k, rank_by, min_together, cross = controls
+    focus = app.algorithms.focus(
+        centre, kind, k, rank_by, min_together, cross_links=8 if cross else 0
+    )
+    links = focus.links
+    if not links:
+        st.info(
+            f"No partner of **{focus.centre}** appears in {min_together} or more of its baskets. "
+            "Lower the threshold to see its links."
+        )
+        return
+    above = [link for link in links if link.lift >= 1.1]
+    strongest = max(links, key=lambda link: (link.lift, link.together))
+    frequent = max(links, key=lambda link: (link.together, link.lift))
+    cols = st.columns(4)
+    cols[0].metric(
+        "Baskets with it",
+        f"{focus.centre_baskets:,}",
+        f"{focus.centre_baskets / focus.basket_count:.1%} of all baskets",
+        delta_color="off",
+        delta_arrow="off",
+        border=True,
+    )
+    cols[1].metric(
+        "Links above chance",
+        f"{len(above)} of {len(links)}",
+        help="Partners with lift of 1.1 or more.",
+        border=True,
+    )
+    cols[2].metric(
+        "Most shared partner",
+        f"{frequent.together:,} baskets",
+        frequent.partner,
+        delta_color="off",
+        delta_arrow="off",
+        border=True,
+    )
+    cols[3].metric(
+        "Strongest lift",
+        f"×{strongest.lift:.2f}",
+        strongest.partner,
+        delta_color="off",
+        delta_arrow="off",
+        border=True,
+    )
+    chart(app.charts.focus_chart(focus))
+    reading = (
+        f"**{focus.centre}** is in {focus.centre_baskets:,} baskets. Its most frequent partner "
+        f"is **{frequent.partner}** ({frequent.together:,} shared baskets, lift "
+        f"{frequent.lift:.2f})"
+    )
+    if frequent.lift < 0.9:
+        reading += (
+            ": they meet *less* often than chance, because both are popular on their own and "
+            "most baskets are small"
+        )
+    reading += ". "
+    if above:
+        reading += (
+            f"{len(above)} of the {len(links)} links shown are above chance; the strongest is "
+            f"**{strongest.partner}** (lift {strongest.lift:.2f}), a candidate for "
+            "co-location or a bundle."
+        )
+    else:
+        reading += (
+            "None of these links is above chance, so placement next to them is unlikely "
+            "to lift sales. Try ranking by **Lift** to find real affinities."
+        )
+    summary_box(reading, f"net_{kind}")
+    frame = pd.DataFrame(
+        [
+            {
+                "partner": link.partner,
+                "category": link.category,
+                "group": link.group,
+                "baskets together": link.together,
+                f"share of {focus.centre} baskets": link.confidence,
+                "lift": link.lift,
+                "link": next(label for floor, _, label in LIFT_BANDS if link.lift >= floor).split(
+                    ":"
+                )[0],
+            }
+            for link in links
+        ]
+    )
+    if kind == "category":
+        frame = frame.drop(columns=["category"])
+    table(
+        frame,
+        lift=st.column_config.NumberColumn(format="%.2f"),
+        **{
+            f"share of {focus.centre} baskets": st.column_config.ProgressColumn(
+                format="percent", min_value=0.0, max_value=max(frame.iloc[:, 4].max(), 0.01)
+            )
+        },
+    )
+    csv_download(frame, f"links_{kind}.csv", "Download links CSV")
+
+
+def _pair_matrix() -> None:
+    app = services()
+    a, b, c = st.columns([1.2, 1, 1])
+    top_n = a.slider("Most popular items", 6, 25, 15, key="net_matrix_n")
+    measure = (
+        b.segmented_control(
+            "Show", ["Lift", "Shared baskets"], default="Lift", key="net_matrix_measure"
+        )
+        or "Lift"
+    )
+    min_together = c.number_input(
+        "Grey out pairs in fewer than N baskets",
+        1,
+        1000,
+        10,
+        key="net_matrix_min",
+        disabled=measure != "Lift",
+    )
+    matrix = app.algorithms.pair_matrix(top_n)
+    chart(
+        app.charts.pair_matrix_chart(
+            matrix, "lift" if measure == "Lift" else "together", int(min_together)
+        )
+    )
+    st.caption(
+        "Read across a row to see how one item relates to every other. Blue cells are pairs "
+        "bought together more often than chance, red cells less often. The most popular "
+        "items mostly sit below 1: they are in so many small baskets that they meet each "
+        "other less often than chance would predict."
+    )
 
 
 def _compare() -> None:

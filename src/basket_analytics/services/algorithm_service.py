@@ -15,6 +15,7 @@ from basket_analytics.models import LineFilter
 from basket_analytics.repositories.ports import AnalyticsQueries, BasketRepository
 
 RankBy = Literal["count", "confidence", "lift"]
+FocusKind = Literal["item", "category"]
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,46 @@ class RankingComparison:
     @property
     def matches(self) -> bool:
         return self.heap == self.sql
+
+
+@dataclass(frozen=True)
+class Link:
+    """One edge of a focus graph: how ``partner`` relates to the centre."""
+
+    partner: str
+    category: str  # the partner's category (for a category graph: itself)
+    group: str  # the partner's category group, used for colour
+    together: int  # baskets containing both
+    partner_baskets: int  # baskets containing the partner
+    confidence: float  # share of the centre's baskets that also contain the partner
+    lift: float  # > 1: bought together more often than chance
+
+
+@dataclass(frozen=True)
+class FocusGraph:
+    """An item (or category) at the centre, its strongest partners and the links among them."""
+
+    kind: FocusKind
+    centre: str
+    centre_group: str
+    centre_baskets: int
+    basket_count: int
+    rank_by: RankBy
+    min_together: int
+    links: list[Link]
+    # Partner-to-partner edges (a, b, together, lift), strongest first.
+    cross_links: list[tuple[str, str, int, float]]
+
+
+@dataclass(frozen=True)
+class PairMatrix:
+    """Shared baskets and lift for every pair of the most popular items."""
+
+    items: list[str]
+    groups: list[str]
+    together: list[list[int]]
+    lift: list[list[float]]
+    basket_count: int
 
 
 def _check_k(k: object, label: str = "k") -> int:
@@ -66,6 +107,9 @@ class AlgorithmService:
         self._graph_version: tuple[int, ...] | None = None
         self._lock = threading.Lock()
         self.build_count = 0
+        self._categories: dict[str, tuple[str, str]] | None = None
+        self._category_graph: CoOccurrenceGraph | None = None
+        self._category_version: tuple[int, ...] | None = None
 
     # -- graph ------------------------------------------------------------------
 
@@ -84,6 +128,134 @@ class AlgorithmService:
                     ms=round((time.perf_counter() - started) * 1000, 1),
                 )
             return self._graph
+
+    def item_categories(self) -> dict[str, tuple[str, str]]:
+        """``{item: (category, category group)}`` for every catalogue item."""
+        self._refresh_categories()
+        return dict(self._categories or {})
+
+    def category_graph(self) -> CoOccurrenceGraph:
+        """Co-occurrence of categories: an edge counts baskets with items of both."""
+        self._refresh_categories()
+        return self._category_graph or CoOccurrenceGraph()
+
+    def _refresh_categories(self) -> None:
+        version = self.baskets.data_version()
+        if self._category_graph is not None and version == self._category_version:
+            return
+        groups = {c.category_name: c.category_group for c in self.baskets.list_categories()}
+        mapping = {
+            item.item_name: (item.category_name, groups.get(item.category_name, "Other"))
+            for item in self.baskets.list_items()
+        }
+        graph = CoOccurrenceGraph.from_baskets(
+            {mapping.get(name, ("Uncategorised", "Other"))[0] for name in basket}
+            for basket in self.baskets.basket_item_sets()
+        )
+        with self._lock:
+            self._categories, self._category_graph = mapping, graph
+            self._category_version = version
+
+    def categories(self) -> list[str]:
+        """Categories that appear in at least one basket."""
+        return self.category_graph().nodes()
+
+    def focus(
+        self,
+        name: str,
+        kind: FocusKind = "item",
+        k: int = 8,
+        rank_by: RankBy = "lift",
+        min_together: int = 10,
+        cross_links: int = 8,
+    ) -> FocusGraph:
+        """The ``k`` strongest partners of an item or category, for the focus chart.
+
+        Partners must share at least ``min_together`` baskets with the centre
+        (rare pairs get extreme lift by chance). ``cross_links`` keeps that many
+        partner-to-partner edges, strongest lift first, so the chart can show
+        which partners are also bought with each other.
+        """
+        _check_k(k)
+        if kind not in ("item", "category"):
+            raise ValidationError("kind must be 'item' or 'category'.")
+        if rank_by not in ("count", "confidence", "lift"):
+            raise ValidationError("rank_by must be 'count', 'confidence' or 'lift'.")
+        if isinstance(min_together, bool) or not isinstance(min_together, int) or min_together < 1:
+            raise ValidationError("min_together must be a whole number of at least 1.")
+        categories = self.item_categories()
+        if kind == "item":
+            graph, centre = self.graph(), self._resolve(name)
+            group_of = {item: group for item, (_, group) in categories.items()}
+            category_of = {item: category for item, (category, _) in categories.items()}
+        else:
+            graph, centre = self.category_graph(), name
+            if centre not in graph:
+                raise ValidationError(f"No baskets contain the category '{name}'.")
+            group_of = {category: group for _, (category, group) in categories.items()}
+            category_of = {category: category for category in graph.nodes()}
+        ranked: list[tuple[str, tuple[float, int]]] = []
+        edges = {}
+        for partner, weight in graph.neighbours(centre).items():
+            if weight < min_together:
+                continue
+            edge = graph.edge_stats(centre, partner)
+            edges[partner] = edge
+            score = {"count": edge.together, "confidence": edge.confidence, "lift": edge.lift}
+            ranked.append((partner, (score[rank_by], edge.together)))
+        best = [partner for partner, _ in top_k(ranked, k)]
+        links = [
+            Link(
+                partner,
+                category_of.get(partner, "Uncategorised"),
+                group_of.get(partner, "Other"),
+                edges[partner].together,
+                graph.item_basket_count(partner),
+                round(edges[partner].confidence, 6),
+                round(edges[partner].lift, 6),
+            )
+            for partner in best
+        ]
+        pairs = []
+        for i, a in enumerate(best):
+            for b in best[i + 1 :]:
+                together = graph.edge_weight(a, b)
+                if together >= min_together:
+                    pairs.append((a, b, together, round(graph.edge_stats(a, b).lift, 6)))
+        pairs.sort(key=lambda edge: (-edge[3], -edge[2], edge[0], edge[1]))
+        self.activity.record(
+            "graph_focus", kind=kind, centre=centre, k=k, rank_by=rank_by, links=len(links)
+        )
+        return FocusGraph(
+            kind,
+            centre,
+            group_of.get(centre, "Other"),
+            graph.item_basket_count(centre),
+            graph.basket_count,
+            rank_by,
+            min_together,
+            links,
+            pairs[:cross_links],
+        )
+
+    def pair_matrix(self, top_n: int = 15) -> PairMatrix:
+        """Shared baskets and lift between each pair of the ``top_n`` most popular items."""
+        if isinstance(top_n, bool) or not isinstance(top_n, int) or not 2 <= top_n <= 40:
+            raise ValidationError("Show between 2 and 40 items in the matrix.")
+        graph = self.graph()
+        items = [name for name, _ in top_k(graph.item_basket_counts().items(), top_n)]
+        categories = self.item_categories()
+        together = [[graph.edge_weight(a, b) if a != b else 0 for b in items] for a in items]
+        lift = [
+            [round(graph.edge_stats(a, b).lift, 6) if a != b else 0.0 for b in items] for a in items
+        ]
+        return PairMatrix(
+            items,
+            [categories.get(item, ("", "Other"))[1] for item in items],
+            together,
+            lift,
+            graph.basket_count,
+        )
 
     def _resolve(self, item_name: str) -> str:
         """Canonical item name for user input (case, spacing and aliases)."""

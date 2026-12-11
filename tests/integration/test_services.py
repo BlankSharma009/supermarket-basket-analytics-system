@@ -245,6 +245,45 @@ def test_recommend_resolves_case_and_aliases(algorithms, baskets):
     assert algorithms.recommend("full fat milk", k=3) == first
 
 
+def test_focus_graph_for_an_item_and_a_category(algorithms):
+    focus = algorithms.focus("  WHOLE milk ", k=5, rank_by="count", min_together=1)
+    assert focus.centre == "whole milk" and focus.centre_baskets == 2
+    assert {link.partner for link in focus.links} == {"tropical fruit", "cream cheese"}
+    milk_and_fruit = next(link for link in focus.links if link.partner == "tropical fruit")
+    assert milk_and_fruit.together == 1 and milk_and_fruit.confidence == 0.5
+    assert milk_and_fruit.category == "Fruit and vegetables"
+    assert milk_and_fruit.group == "Fresh food"
+    assert focus.cross_links == []  # tropical fruit and cream cheese never share a basket
+    assert algorithms.focus("whole milk", min_together=2).links == []
+    category = algorithms.focus("Dairy and eggs", kind="category", min_together=1)
+    assert category.kind == "category" and category.centre_group == "Chilled and frozen"
+    assert {link.partner for link in category.links} == {"Fruit and vegetables", "Cheese"}
+
+
+def test_focus_validation(algorithms):
+    with pytest.raises(ValidationError):
+        algorithms.focus("whole milk", kind="aisle")
+    with pytest.raises(ValidationError):
+        algorithms.focus("whole milk", rank_by="price")
+    with pytest.raises(ValidationError):
+        algorithms.focus("whole milk", min_together=0)
+    with pytest.raises(ValidationError):
+        algorithms.focus("Caviar", kind="category")
+
+
+def test_pair_matrix_is_symmetric(algorithms):
+    matrix = algorithms.pair_matrix(4)
+    n = len(matrix.items)
+    assert matrix.items[0] == "cream cheese" and len(matrix.groups) == n
+    for i in range(n):
+        assert matrix.together[i][i] == 0
+        for j in range(n):
+            assert matrix.together[i][j] == matrix.together[j][i]
+            assert matrix.lift[i][j] == matrix.lift[j][i]
+    with pytest.raises(ValidationError):
+        algorithms.pair_matrix(1)
+
+
 def test_recommend_validation(algorithms):
     with pytest.raises(ValidationError):
         algorithms.recommend("whole milk", k=0)
@@ -285,6 +324,20 @@ def test_charts_are_saved_with_safe_names(analytics, algorithms, activity, tmp_p
             charts.save(charts.weekday_chart(), bad)
     with pytest.raises(ValidationError):
         charts.network_chart(top_n=1)
+
+
+def test_focus_and_matrix_charts(analytics, algorithms, activity, tmp_path):
+    charts = VisualisationService(analytics, algorithms, tmp_path, activity)
+    focus = algorithms.focus("whole milk", min_together=1)
+    assert charts.save(charts.focus_chart(focus), "focus").stat().st_size > 0
+    empty = algorithms.focus("whole milk", min_together=50)
+    assert charts.save(charts.focus_chart(empty), "focus_empty").stat().st_size > 0
+    matrix = algorithms.pair_matrix(4)
+    for measure in ("lift", "together"):
+        path = charts.save(charts.pair_matrix_chart(matrix, measure, 1), f"matrix_{measure}")
+        assert path.stat().st_size > 0
+    with pytest.raises(ValidationError):
+        charts.pair_matrix_chart(matrix, "price")
 
 
 def test_save_all_writes_every_chart(analytics, algorithms, activity, tmp_path):

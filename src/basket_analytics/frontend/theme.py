@@ -250,7 +250,7 @@ div[data-testid="stVerticalBlock"][class*="st-key-card"] {
 .side-grid {
   display: grid; grid-template-columns: auto 1fr; gap: .2rem .8rem; margin-top: .55rem;
 }
-.side-grid span { color: #94a3b8 !important; }
+.side-grid span { color: #94a3b8 !important; white-space: nowrap; }
 .side-grid b { text-align: right; font-weight: 600; white-space: nowrap; }
 .side-note { margin-top: .55rem; color: #94a3b8 !important; font-size: .76rem; }
 .side-ver {

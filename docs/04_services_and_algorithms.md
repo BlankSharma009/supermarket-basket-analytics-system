@@ -48,7 +48,7 @@ Rules, each checked by `tests/unit/test_layer_boundaries.py`:
 | `BasketService` | Validate form input and run CRUD; delete and erase need `confirm=True`; multi-item basket creation is all or nothing | FR-11 to FR-17 |
 | `QueryService` | Turn form values into a validated `LineFilter`, paged search with total count, named queries, read-only SQL | FR-18, FR-19 |
 | `BasketAnalytics` | Summary, top and least items, members, trends, basket sizes, pairs, repeat purchases, categories, weekdays; any of them for a filtered subset; headline KPIs (latest 12 months vs the 12 before) and the provenance of the last import. Every figure covers cleaned basket lines only | FR-20 to FR-28 |
-| `AlgorithmService` | Owns the cached co-occurrence graph; recommendations, BFS, shortest path, most connected items, heap vs SQL comparisons | FR-26, FR-29 to FR-32 |
+| `AlgorithmService` | Owns the cached co-occurrence graph (and a category-level graph built with the same class); recommendations, BFS, shortest path, most connected items, focus graphs for an item or category, pair matrix, heap vs SQL comparisons | FR-26, FR-29 to FR-32 |
 | `VisualisationService` | Seven report charts as matplotlib figures, saved as PNG | FR-33, FR-36 |
 | `ReportExporter` | CSV export of any table or filtered lines, Excel report with one sheet per table | FR-35 |
 | `ActivityLogger` | One structured log line per action or failure, without member numbers | FR-37 |

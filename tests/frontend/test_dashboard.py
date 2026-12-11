@@ -236,6 +236,18 @@ def test_recommendations_and_heap_vs_sql(loaded_app):
     assert side_by_side["same"].all()
 
 
+def test_item_network_views(loaded_app):
+    at = page("recommendations").run()
+    _no_errors(at)
+    at.number_input(key="net_min_item").set_value(1).run()
+    _no_errors(at)
+    links = next(df.value for df in at.dataframe if "baskets together" in df.value.columns)
+    assert len(links) > 0 and "whole milk" not in set(links["partner"])
+    for view in ("Category focus", "Pair matrix"):
+        at.button_group(key="net_view").set_value(view).run()
+        _no_errors(at)
+
+
 def test_action_plan_and_forecast_pages(loaded_app):
     at = page("recommendations").run()
     _no_errors(at)
