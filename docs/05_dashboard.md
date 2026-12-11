@@ -123,11 +123,22 @@ Members are shown as pseudonyms unless "Show member numbers" is switched on.
 
 ![Item pairs](images/dashboard/07_analytics_pairs.png)
 
+### Forecast
+
+Six models are backtested on the last six months; the most accurate one
+produces the forecast, with 80% and 95% prediction intervals.
+
+![Forecast](images/dashboard/13_forecast.png)
+
+![Model comparison](images/dashboard/14_forecast_models.png)
+
 ### Recommendations and the item graph
 
 The default ranking is by lift with a minimum of 20 shared baskets, because
 ranking by count only repeats the most popular items (see
 [04_services_and_algorithms.md](04_services_and_algorithms.md#recommendations-fr-26-fr-30)).
+
+![Action plan](images/dashboard/15_action_plan.png)
 
 ![Recommendations](images/dashboard/08_recommendations.png)
 
